@@ -92,6 +92,19 @@ class HttpClient:
         rp = self._robots.get(root)
         return True if rp is None else rp.can_fetch(USER_AGENT, url)
 
+    def crawl_delay(self, url: str) -> float:
+        """``Crawl-delay`` requested by the site's robots.txt (0 if none)."""
+        if not self.respect_robots:
+            return 0.0
+        parts = urlsplit(url)
+        rp = self._robots.get(f"{parts.scheme}://{parts.netloc}")
+        if rp is None:
+            return 0.0
+        try:
+            return float(rp.crawl_delay(USER_AGENT) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
     # -- public API ----------------------------------------------------------------
     def get_bytes(self, url: str, use_cache: bool = True) -> bytes:
         path = self._cache_path(url)
@@ -101,7 +114,7 @@ class HttpClient:
             raise FetchError(f"robots.txt disallows {url}")
 
         host = urlsplit(url).netloc
-        interval = self.host_intervals.get(host, self.min_interval)
+        interval = max(self.host_intervals.get(host, self.min_interval), self.crawl_delay(url))
         delay = 2.0
         last_error: Exception | None = None
         with self._host_lock(host):

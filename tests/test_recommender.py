@@ -89,3 +89,51 @@ def test_reasons_and_scores_are_sane(catalog):
 def test_describe_mentions_specs(catalog):
     text = describe(catalog[0])
     assert "round" in text and "soft" in text and "beginners" in text
+
+
+def _clones(catalog, brand, n, **kw):
+    from conftest import make_racket
+
+    from padel_recommender.models import Shape
+
+    return [
+        make_racket(f"line{i}-{brand.lower()}", Shape.ROUND, Balance.LOW, Hardness.SOFT,
+                    (Level.BEGINNER, Level.INTERMEDIATE), PlayStyle.CONTROL, 60 + i,
+                    brand=brand, **kw)
+        for i in range(n)
+    ]  # fmt: skip
+
+
+def test_at_most_two_rackets_per_brand_unless_preferred(catalog):
+    rackets = _clones(catalog, "Mono", 5) + catalog
+    profile = UserProfile(level=Level.BEGINNER, play_style=PlayStyle.CONTROL)
+    brands = [r.racket.brand for r in recommend(rackets, profile)[0]]
+    assert brands.count("Mono") == 2
+    fan = UserProfile(level=Level.BEGINNER, play_style=PlayStyle.CONTROL, brands=("mono",))
+    assert [r.racket.brand for r in recommend(rackets, fan)[0]] == ["Mono"] * 3
+
+
+def test_brand_cap_is_relaxed_when_nothing_else_fits(catalog):
+    rackets = _clones(catalog, "Mono", 4)
+    profile = UserProfile(level=Level.BEGINNER, play_style=PlayStyle.CONTROL)
+    assert len(recommend(rackets, profile)[0]) == 3
+
+
+def test_all_level_rackets_rank_below_specialised_ones_for_advanced_players(catalog):
+    from conftest import make_racket
+
+    from padel_recommender.models import Shape
+
+    every = make_racket("every-level", Shape.DIAMOND, Balance.HIGH, Hardness.HARD,
+                        tuple(Level), PlayStyle.POWER)  # fmt: skip
+    expert = next(r for r in catalog if r.id == "power-hard")
+    profile = UserProfile(level=Level.ADVANCED, play_style=PlayStyle.POWER)
+    assert score_racket(expert, profile).score > score_racket(every, profile).score
+
+
+def test_women_models_rank_after_unisex_when_indifferent(catalog):
+    profile = UserProfile(level=Level.BEGINNER, play_style=PlayStyle.CONTROL)
+    unisex = next(r for r in catalog if r.id == "soft-round")
+    women = next(r for r in catalog if r.id == "soft-round-w")
+    unisex.popularity, women.popularity = 0.0, 1.0  # popularity alone must not flip it
+    assert score_racket(unisex, profile).score > score_racket(women, profile).score

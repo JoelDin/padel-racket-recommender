@@ -91,7 +91,14 @@ def _distance_score(a: int, b: int, near: float = 0.45) -> float:
 def _level_criterion(racket: Racket, profile: UserProfile) -> _Criterion:
     want = profile.level
     if want in racket.levels:
-        return _Criterion(WEIGHTS["level"], 1.0, f"Designed for {LEVEL_TEXT[want]} like you.")
+        score = 1.0
+        # Rackets sold "for every level" are less specialised: good, not ideal.
+        if want.rank >= Level.ADVANCED.rank and Level.BEGINNER in racket.levels:
+            score = 0.75
+        elif want == Level.BEGINNER and Level.PRO in racket.levels:
+            score = 0.9
+        reason = f"Designed for {LEVEL_TEXT[want]} like you." if score == 1.0 else ""
+        return _Criterion(WEIGHTS["level"], score, reason)
     gaps = [lv.rank - want.rank for lv in racket.levels]
     gap = min(gaps, key=abs) if gaps else 3
     if gap > 0:  # racket aimed at a higher level: demanding
@@ -180,12 +187,14 @@ def _arm_criterion(racket: Racket, profile: UserProfile) -> _Criterion | None:
 
 
 def _audience_criterion(racket: Racket, profile: UserProfile) -> _Criterion | None:
-    if profile.women_models is None:
-        return None
     if profile.women_models:
-        score = 1.0 if racket.audience == Audience.WOMEN else 0.55
+        # An explicit preference: strong enough for women's models to win.
+        score = 1.0 if racket.audience == Audience.WOMEN else 0.0
         reason = "Women's version: lighter and easier to swing." if score == 1.0 else ""
-        return _Criterion(WEIGHTS["audience"], score, reason)
+        return _Criterion(WEIGHTS["audience"] * 3, score, reason)
+    if profile.women_models is None and racket.audience == Audience.WOMEN:
+        # Indifferent players get unisex models first, women's ones still qualify.
+        return _Criterion(WEIGHTS["audience"], 0.0)
     return None
 
 
@@ -264,16 +273,27 @@ def recommend(
         )
     )
 
+    return _diverse_picks(scored, profile, top_n), notes
+
+
+def _diverse_picks(
+    scored: list[Recommendation], profile: UserProfile, top_n: int, max_per_brand: int = 2
+) -> list[Recommendation]:
+    """Best rackets with one per model line and, unless asked for, at most two per brand."""
     picks: list[Recommendation] = []
-    seen: set[str] = set()
-    for rec in scored:
-        if rec.racket.family in seen:
-            continue
-        seen.add(rec.racket.family)
-        picks.append(rec)
-        if len(picks) == top_n:
-            break
-    return picks, notes
+    families: set[str] = set()
+    for brand_cap in (max_per_brand, top_n):  # relax the brand cap if it leaves gaps
+        for rec in scored:
+            racket = rec.racket
+            brand_count = sum(p.racket.brand == racket.brand for p in picks)
+            preferred = racket.brand.lower() in profile.brands
+            if racket.family in families or (brand_count >= brand_cap and not preferred):
+                continue
+            families.add(racket.family)
+            picks.append(rec)
+            if len(picks) == top_n:
+                return sorted(picks, key=scored.index)
+    return sorted(picks, key=scored.index)
 
 
 def _article(word: str) -> str:

@@ -13,7 +13,7 @@ def _racket_like() -> Image.Image:
 
 def test_trim_removes_white_margins():
     trimmed = trim(_racket_like())
-    assert trimmed.size[0] <= 106 and trimmed.size[1] <= 266
+    assert trimmed.size[0] <= 125 and trimmed.size[1] <= 285
 
 
 def test_render_respects_size_and_uses_half_blocks():

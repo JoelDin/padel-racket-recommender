@@ -212,7 +212,7 @@ def _brand_criterion(racket: Racket, profile: UserProfile) -> _Criterion | None:
 def _popularity_criterion(racket: Racket, _profile: UserProfile) -> _Criterion:
     reason = ""
     if racket.popularity >= 0.9:
-        reason = "Featured near the top of Padel Nuestro's racket catalog."
+        reason = "One of the rackets the shops feature most."
     return _Criterion(WEIGHTS["popularity"], racket.popularity, reason)
 
 

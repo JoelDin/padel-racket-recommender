@@ -615,8 +615,12 @@ def main() -> int:
 
     log("[4/5] Sorting")
     rackets.sort(key=lambda r: r._rank)  # type: ignore[attr-defined]
-    for i, racket in enumerate(rackets):
-        racket.popularity = round(1 - i / max(len(rackets) - 1, 1), 3)
+    # Popularity: position in the catalog of the shop the racket was read from
+    # (Padel Nuestro, or Zona de Padel for the rackets only it sells).
+    for source in {r.offers[0].store for r in rackets}:
+        group = [r for r in rackets if r.offers[0].store == source]
+        for i, racket in enumerate(group):
+            racket.popularity = round(1 - i / max(len(group) - 1, 1), 3)
     log("[5/5] Writing catalog")
     save_catalog(
         rackets,

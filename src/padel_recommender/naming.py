@@ -17,6 +17,7 @@ import unicodedata
 # Spanish words found in shop product names, translated for the English UI.
 _TRANSLATIONS = {
     "mujer": "Woman",
+    "w": "Woman",
     "woman": "Woman",
     "negro": "Black",
     "negra": "Black",
@@ -153,10 +154,15 @@ def match_score(query: str, candidate: str) -> float:
 
 
 def family_key(brand: str, model: str) -> str:
-    """Group variants of the same racket ("Vertex 04 25 Woman" -> "bullpadel vertex 04")."""
-    toks = [
+    """Model line used to keep recommendations varied.
+
+    ``("Bullpadel", "Vertex 04 2025 Woman")`` and ``("Bullpadel", "Vertex 05")``
+    both give ``"bullpadel vertex"``; colours and seasons are ignored.
+    """
+    brand_toks = tokens(brand)
+    model_toks = [
         t
-        for t in tokens(f"{brand} {model}")
-        if t not in COLOR_WORDS and t not in {"w"} and not re.fullmatch(r"2[3-9]", t)
+        for t in tokens(model)
+        if t not in COLOR_WORDS and t != "w" and not re.fullmatch(r"2[3-9]", t)
     ]
-    return " ".join(toks[:3])
+    return " ".join(brand_toks + model_toks[:1])

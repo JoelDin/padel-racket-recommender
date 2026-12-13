@@ -48,9 +48,7 @@ def test_family_key_groups_variants():
 
 def test_player_names_and_missing_year_are_tolerated():
     exact = match_score("Bullpadel Vertex 04 25", "Bullpadel Vertex 04 2025")
-    with_player = match_score(
-        "Bullpadel Vertex 04 25", "pala bullpadel juan tello vertex 04 2025"
-    )
+    with_player = match_score("Bullpadel Vertex 04 25", "pala bullpadel juan tello vertex 04 2025")
     no_year = match_score("Bullpadel Vertex 05", "Bullpadel Vertex 05 2026")
     assert exact == 1.0
     assert 0.6 <= with_player < exact

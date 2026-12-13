@@ -220,7 +220,7 @@ def recommendation_panel(
     title = Text.assemble(
         (
             f" {MEDALS[position] if position < 3 else f'#{position + 1}'} ",
-            "bold black on " + ACCENT,
+            BADGE,
         ),
         (f"  {racket.name}  ", "bold"),
     )

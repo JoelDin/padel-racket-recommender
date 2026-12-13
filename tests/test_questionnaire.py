@@ -46,3 +46,8 @@ def test_every_default_is_a_valid_option():
     for q in QUESTIONS:
         if not q.free_text:
             assert q.option(q.default) is not None, q.id
+
+
+def test_unknown_question_is_rejected():
+    with pytest.raises(ValueError, match="Unknown question"):
+        build_profile({"colour": "red"})

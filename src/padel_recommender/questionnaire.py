@@ -143,6 +143,11 @@ def build_profile(answers: dict[str, str]) -> UserProfile:
     Missing answers fall back to each question's default. Invalid values raise
     ``ValueError`` with a readable message.
     """
+    unknown = sorted(set(answers) - set(QUESTIONS_BY_ID))
+    if unknown:
+        raise ValueError(
+            f"Unknown question(s): {', '.join(unknown)}. Valid: {', '.join(QUESTIONS_BY_ID)}"
+        )
     resolved: dict[str, str] = {}
     for q in QUESTIONS:
         value = str(answers.get(q.id, q.default)).strip()

@@ -37,13 +37,15 @@ best**. For each racket you get:
 - **Transparent scoring**: every recommendation comes with a match percentage, the reasons it
   fits you and warnings when something might not suit you (for example a hard racket if you
   have elbow pain).
-- **Real catalog**: ~300 rackets from 25 brands currently on sale in Spain, with real specs
+- **Real catalog**: ~650 rackets from 28 brands currently on sale in Spain, with real specs
   (shape, balance, hardness, core, face, level, play type) taken from shop listings, and more than
-  500 prices.
+  1,000 prices.
 - **Price comparison** across Padel Nuestro, PadelPoint and Zona de Padel, sorted cheapest
   first, with stock status and a link to each product page. Shops that block automated price
   reading (Decathlon, Padel Market, Street Padel, Time2Padel and Padel Pro Shop) get a one-click
   search link for the racket instead.
+- **"Why not this one?"**: ask about any racket with `--why "nox ml10 pro cup"` to see where it
+  ranks for you, which of your answers cost it points, and what to answer to get it as a match.
 - **Live prices**: every time you run it, the prices and stock of your recommendations are read
   again from each shop (it takes a few seconds). If a racket turns out to be sold out, the next
   best one takes its place.
@@ -101,11 +103,40 @@ Useful options:
 | `-a KEY=VALUE`, `--answer` | Answer a question without being asked (repeatable). |
 | `--list-questions` | Show every question key and its valid values. |
 | `--offline` | Don't contact the shops: use the prices stored in the catalog. |
+| `--why NAME` | Explain how a specific racket fits your answers (see below). |
 | `-n N`, `--top N` | Number of rackets to recommend (default 3). |
 | `--no-images` | Do not draw the racket photos. |
 | `--json` | Print the result as JSON instead of the visual report. |
 | `--catalog PATH` | Use an alternative catalog file. |
 | `--version` | Show the version. |
+
+### Why isn't my racket recommended?
+
+Expected a particular racket and didn't get it? Ask about it with `--why` (it works with the
+questionnaire too):
+
+```bash
+padel-recommender -a level=advanced -a play_style=control --why "vertex 05"
+```
+
+```
+╭─ Why not? Bullpadel Vertex 05 ─────────────────────────────────────────────────╮
+│  It ranks #174 for your answers: it scores 48% and your top 3 starts at 97%.   │
+│                                                                                │
+│  Where it loses points for your answers                                        │
+│    -41  Play style  power racket; you play control                             │
+│    -10  Balance     high balance; control players suit low                     │
+│                                                                                │
+│  Answers that make it a perfect match (it would be #1)                         │
+│    play style  Attacking                                                       │
+│    sweet spot  Small                                                           │
+│    hardness    Hard                                                            │
+│    balance     High (head)                                                     │
+╰──────────────────────────────────────────────────────────────────── match 48% ─╯
+```
+
+It also tells you when a racket can't be recommended at all (sold out everywhere, over your
+budget) or when another racket of the same line already takes its place.
 
 Example JSON output (trimmed):
 
@@ -178,7 +209,7 @@ example *medium* when you asked for *hard*) and 0 for a clear mismatch.
 | Arm comfort | 12 | Only when you report arm issues: favours soft, low-balance rackets. |
 | Women's models | 6 / 18 | Women's models go after unisex ones unless you prefer them (then they get a strong boost) or exclude them (then they are filtered out). |
 | Favourite brands | 8 | Only when you name some. |
-| Popularity | 4 | Small bonus for rackets the shop features near the top of its catalog. |
+| Popularity | 4 | Small bonus for rackets a shop features near the top of its racket catalog. |
 
 Criteria you have no preference on are either inferred from your other answers (with a lower
 weight) or left out of the average. Then:
@@ -202,9 +233,16 @@ The catalog (`src/padel_recommender/data/rackets.json`) is built by
 | --- | --- | --- |
 | [Padel Nuestro](https://www.padelnuestro.com) | Specs, photo, price | Racket category pages + product pages |
 | [PadelPoint](https://www.tiendapadelpoint.com) | Price | Product sitemap + product pages |
-| [Zona de Padel](https://www.zonadepadel.es) | Price | Racket category pages + product pages |
+| [Zona de Padel](https://www.zonadepadel.es) | Price; specs and photo of rackets Padel Nuestro doesn't sell | Racket category pages + product pages |
 | [Decathlon](https://www.decathlon.es) | Search link | Blocks automated clients (HTTP 403) |
 | [Padel Market](https://padelmarket.com/es-eu), [Street Padel](https://www.streetpadel.com), [Time2Padel](https://time2padel.com), [Padel Pro Shop](https://padelproshop.com) | Search link | Their platform rejects automated clients (HTTP 429) |
+
+Padel Nuestro is the reference catalog: it has the most complete specs. Every one of its rackets
+is read, including those it has sold out, which stay in the catalog only if another shop still
+sells them. Rackets that only Zona de Padel sells are added from its product pages; that shop
+doesn't publish the balance, so it is derived from the shape (diamond → high, teardrop →
+medium, round → low for control rackets, medium otherwise), which matches Padel Nuestro's data
+for most rackets both shops sell.
 
 Shops that refuse automated clients are not worked around: the app links to the racket's
 search results on their website so you can check the price there with one click.
@@ -240,7 +278,7 @@ with the script below.
 
 ```bash
 pip install -e ".[dev]"
-python scripts/build_catalog.py            # ~300 rackets, takes a while because it is polite
+python scripts/build_catalog.py            # ~650 rackets, takes a while because it is polite
 python scripts/build_catalog.py --refresh  # download everything again, ignoring the cache
 python scripts/build_catalog.py --help     # options: --limit, --stores, --max-pages, --output
 ```
@@ -264,7 +302,8 @@ padel-racket-recommender/
 ├── src/padel_recommender/
 │   ├── cli.py             # Terminal UI (Rich): questionnaire, results, price table
 │   ├── questionnaire.py   # Questions as plain data + answers → UserProfile
-│   ├── recommender.py     # Scoring engine, explanations and descriptions
+│   ├── recommender.py     # Scoring engine, reasons and descriptions
+│   ├── explain.py         # "Why not this racket?" explanations (--why)
 │   ├── models.py          # Dataclasses and enums (Racket, Offer, UserProfile...)
 │   ├── catalog.py         # Load/save rackets.json
 │   ├── naming.py          # Name normalisation and cross-shop matching
@@ -282,7 +321,7 @@ padel-racket-recommender/
 └── .github/workflows/     # CI: lint + tests on Python 3.10-3.13
 ```
 
-The core (`models`, `questionnaire`, `recommender`, `catalog`, `prices`) has no terminal
+The core (`models`, `questionnaire`, `recommender`, `explain`, `catalog`, `prices`) has no terminal
 dependencies, so a graphical interface can reuse it directly.
 
 ## Development

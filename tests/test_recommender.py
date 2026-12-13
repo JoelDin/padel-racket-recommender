@@ -1,3 +1,5 @@
+import copy
+
 from padel_recommender.models import Audience, Balance, Hardness, Level, PlayStyle, UserProfile
 from padel_recommender.recommender import describe, recommend, score_racket
 
@@ -137,3 +139,15 @@ def test_women_models_rank_after_unisex_when_indifferent(catalog):
     women = next(r for r in catalog if r.id == "soft-round-w")
     unisex.popularity, women.popularity = 0.0, 1.0  # popularity alone must not flip it
     assert score_racket(unisex, profile).score > score_racket(women, profile).score
+
+
+def test_budget_relaxes_when_only_one_model_line_fits(catalog):
+    cheap = _clones(catalog, "Cheap", 1)[0]
+    variants = []
+    for colour in ("red", "blue", "green"):
+        clone = copy.deepcopy(cheap)
+        clone.id, clone.model = f"cheap-{colour}", f"Line0 {colour.title()}"
+        variants.append(clone)
+    profile = UserProfile(level=Level.BEGINNER, play_style=PlayStyle.CONTROL, budget=70)
+    recs, notes = recommend(variants + catalog, profile)
+    assert len(recs) == 3 and notes

@@ -249,16 +249,20 @@ def _eligible(racket: Racket, profile: UserProfile, budget: float | None) -> boo
 def recommend(
     rackets: list[Racket], profile: UserProfile, top_n: int = 3
 ) -> tuple[list[Recommendation], list[str]]:
-    """Return the ``top_n`` best rackets (one per model family) and global notes."""
+    """Return the ``top_n`` best rackets (one per model line) and global notes."""
     notes: list[str] = []
+
+    def enough(pool: list[Racket]) -> bool:
+        return len({r.family for r in pool}) >= top_n
+
     pool = [r for r in rackets if _eligible(r, profile, profile.budget)]
-    if len(pool) < top_n and profile.budget is not None:
+    if not enough(pool) and profile.budget is not None:
         notes.append(
             f"Few rackets fit a {profile.budget:.0f} EUR budget, "
             "so some slightly more expensive options are included."
         )
         pool = [r for r in rackets if _eligible(r, profile, profile.budget * 1.25)]
-        if len(pool) < top_n:
+        if not enough(pool):
             pool = [r for r in rackets if _eligible(r, profile, None)]
 
     scored = [score_racket(r, profile) for r in pool]

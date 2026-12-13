@@ -3,7 +3,7 @@ import json
 import pytest
 
 from padel_recommender.catalog import load_catalog, save_catalog
-from padel_recommender.cli import main
+from padel_recommender.cli import main, resolve_brands
 
 
 @pytest.fixture
@@ -48,3 +48,9 @@ def test_invalid_answer_returns_error(catalog_file, capsys):
 def test_list_questions(capsys):
     assert main(["--list-questions"]) == 0
     assert "play_style" in capsys.readouterr().out
+
+
+def test_resolve_brands_tolerates_typos():
+    known, unknown = resolve_brands(("bulpadel", "NOX", "acme"), ["Bullpadel", "Nox", "Head"])
+    assert known == ("bullpadel", "nox")
+    assert unknown == ["acme"]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import sys
 from collections.abc import Sequence
@@ -73,6 +74,20 @@ def run_questionnaire(console: Console, brands: Sequence[str]) -> dict[str, str]
             )
         answers[question.id] = ask_question(console, question, i, len(QUESTIONS))
     return answers
+
+
+def resolve_brands(wanted: Sequence[str], catalog_brands: Sequence[str]) -> tuple[tuple, list]:
+    """Map typed brand names to catalog brands, tolerating typos ("bulpadel")."""
+    by_key = {b.lower(): b.lower() for b in catalog_brands}
+    known: list[str] = []
+    unknown: list[str] = []
+    for brand in wanted:
+        match = difflib.get_close_matches(brand.lower(), list(by_key), n=1, cutoff=0.75)
+        if match:
+            known.append(by_key[match[0]])
+        else:
+            unknown.append(brand)
+    return tuple(dict.fromkeys(known)), unknown
 
 
 def profile_summary(answers: dict[str, str]) -> Text:
@@ -354,7 +369,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         console.print("\n[dim]Bye![/dim]")
         return 130
 
+    known, unknown = resolve_brands(profile.brands, [r.brand for r in rackets])
+    profile.brands = known
     recs, notes = recommend(rackets, profile, top_n=args.top)
+    if unknown:
+        notes.insert(0, f"Unknown brand(s) ignored: {', '.join(unknown)}.")
 
     if args.live_prices and recs:
         from padel_recommender.prices.live import refresh_rackets

@@ -65,8 +65,6 @@ client = HttpClient(
     host_intervals={
         "www.zonadepadel.es": 5.0,  # Crawl-delay: 5 in robots.txt
         "www.tiendapadelpoint.com": 2.0,
-        "www.streetpadel.com": 4.0,
-        "padelproshop.com": 4.0,
     },
 )
 
@@ -332,31 +330,9 @@ def listing_padelpoint(_max_pages: int) -> Listing:
     return [(u, _slug_name(u)) for u in urls if "/pala-" in u]
 
 
-def _shopify_listing(base: str, collection: str, max_pages: int) -> Listing:
-    handle_re = re.compile(
-        r'href="(?:/[a-z]{2}(?:-[a-z]+)?)?(?:/collections/[^/"]+)?/products/([^"?#]+)'
-    )
-
-    def parse(page: str) -> Listing:
-        handles = dict.fromkeys(handle_re.findall(page))
-        return [(f"{base}/products/{h}", _slug_name(h)) for h in handles]
-
-    return _paginate(f"{base}/collections/{collection}?page={{page}}", parse, max_pages)
-
-
-def listing_streetpadel(max_pages: int) -> Listing:
-    return _shopify_listing("https://www.streetpadel.com", "palas-padel", max_pages)
-
-
-def listing_padelproshop(max_pages: int) -> Listing:
-    return _shopify_listing("https://padelproshop.com", "palas-padel", max_pages)
-
-
 SOURCES: dict[str, Callable[[int], Listing]] = {
     "zonadepadel": listing_zonadepadel,
     "padelpoint": listing_padelpoint,
-    "streetpadel": listing_streetpadel,
-    "padelproshop": listing_padelproshop,
 }
 
 

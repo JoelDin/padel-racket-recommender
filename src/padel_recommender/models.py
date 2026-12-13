@@ -8,6 +8,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 
+from padel_recommender.naming import family_key
+
 
 class Shape(str, Enum):
     ROUND = "round"
@@ -101,8 +103,6 @@ class Racket:
     @property
     def family(self) -> str:
         """Model family used to avoid recommending three variants of the same racket."""
-        from padel_recommender.catalog import family_key
-
         return family_key(self.brand, self.model)
 
     @property

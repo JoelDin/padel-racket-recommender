@@ -46,8 +46,10 @@ class HttpClient:
         retries: int = 3,
         cache: Path | None = None,
         respect_robots: bool = True,
+        host_intervals: dict[str, float] | None = None,
     ) -> None:
         self.min_interval = min_interval
+        self.host_intervals = host_intervals or {}
         self.timeout = timeout
         self.retries = retries
         self.cache = cache
@@ -99,11 +101,12 @@ class HttpClient:
             raise FetchError(f"robots.txt disallows {url}")
 
         host = urlsplit(url).netloc
+        interval = self.host_intervals.get(host, self.min_interval)
         delay = 2.0
         last_error: Exception | None = None
         with self._host_lock(host):
             for _attempt in range(self.retries + 1):
-                wait = self._last_hit.get(host, 0) + self.min_interval - time.monotonic()
+                wait = self._last_hit.get(host, 0) + interval - time.monotonic()
                 if wait > 0:
                     time.sleep(wait)
                 self._last_hit[host] = time.monotonic()

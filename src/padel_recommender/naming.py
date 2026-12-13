@@ -1,0 +1,155 @@
+"""Racket name helpers: pretty English names, normalisation and cross-shop matching.
+
+Each shop names the same racket slightly differently, e.g.::
+
+    Padel Nuestro   BULLPADEL VERTEX 04 25
+    Zona de Padel   Bullpadel Vertex 04 2025
+    Street Padel    /products/bullpadel-vertex-04-25-113772-p
+
+``match_score`` decides whether two names describe the same product.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+# Spanish words found in shop product names, translated for the English UI.
+_TRANSLATIONS = {
+    "mujer": "Woman",
+    "woman": "Woman",
+    "negro": "Black",
+    "negra": "Black",
+    "blanco": "White",
+    "blanca": "White",
+    "gris": "Grey",
+    "rojo": "Red",
+    "roja": "Red",
+    "azul": "Blue",
+    "verde": "Green",
+    "amarillo": "Yellow",
+    "amarilla": "Yellow",
+    "naranja": "Orange",
+    "rosa": "Pink",
+    "morado": "Purple",
+    "morada": "Purple",
+    "oscuro": "Dark",
+    "oscura": "Dark",
+    "claro": "Light",
+    "plata": "Silver",
+    "dorado": "Gold",
+    "dorada": "Gold",
+    "turquesa": "Turquoise",
+    "fucsia": "Fuchsia",
+    "lila": "Lilac",
+    "y": "and",
+}
+COLOR_WORDS = {
+    "black", "white", "grey", "gray", "red", "blue", "green", "yellow", "orange", "pink",
+    "purple", "dark", "silver", "gold", "turquoise", "fuchsia", "lilac", "navy",
+    "negro", "negra", "blanco", "blanca", "gris", "rojo", "roja", "azul", "verde", "amarillo",
+    "amarilla", "naranja", "rosa", "morado", "morada", "oscuro", "oscura", "plata", "dorado",
+    "dorada", "turquesa", "fucsia", "lila", "claro",
+}  # fmt: skip
+_KEEP_UPPER = {"ctr", "pwr", "ltd", "geo", "cmf", "lt", "x", "hrd", "dna", "bb", "ml", "sw"}
+# Tokens that turn a racket into a *different* product (variants or accessories).
+VARIANT_WORDS = {
+    "light", "lite", "comfort", "control", "power", "pwr", "ctr", "hybrid", "hyb", "pro",
+    "team", "elite", "junior", "jr", "edition", "ltd", "limited", "w", "soft", "hard", "air",
+    "attack", "technical", "tech", "plus", "max", "ultra", "geo", "carbon", "x", "lt",
+    "advance", "advanced", "master", "mini", "kids", "kid", "nino", "nina", "infantil",
+}  # fmt: skip
+ACCESSORY_WORDS = {
+    "pack", "llavero", "mochila", "paletero", "funda", "protector", "overgrip", "grip",
+    "bolsa", "camiseta", "zapatillas", "zapatilla", "bote", "pelotas", "pelota", "cordon",
+    "munequera", "gorra", "visera", "calcetines", "bag", "backpack", "keychain", "cover",
+    "regalo", "kit", "lote", "toalla", "short", "falda", "polo", "sudadera",
+}  # fmt: skip
+_NOISE = {"pala", "palas", "padel", "racket", "raqueta", "de", "the", "smu", "p", "con", "and"}
+
+
+def strip_accents(text: str) -> str:
+    return "".join(
+        c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)
+    )
+
+
+def pretty_model(model: str) -> str:
+    """``"VERTEX 04 25 MUJER NEGRO"`` -> ``"Vertex 04 25 Woman Black"``."""
+    out = []
+    for raw in model.split():
+        low = strip_accents(raw).lower()
+        if low in _TRANSLATIONS:
+            out.append(_TRANSLATIONS[low])
+        elif any(ch.isdigit() for ch in raw) or low in _KEEP_UPPER:
+            out.append(raw.upper())
+        elif raw.isupper() or raw.islower():
+            out.append(raw.capitalize())
+        else:
+            out.append(raw)
+    return " ".join(out)
+
+
+def tokens(name: str) -> list[str]:
+    """Normalised tokens used for matching."""
+    text = strip_accents(name).lower()
+    text = re.sub(r"[^a-z0-9.]+", " ", text).replace(".", "")
+    out: list[str] = []
+    for tok in text.split():
+        if tok in _NOISE:
+            continue
+        if re.fullmatch(r"20\d\d", tok):  # 2025 -> 25, as Padel Nuestro writes years
+            tok = tok[2:]
+        elif re.fullmatch(r"\d{5,}", tok) or re.fullmatch(r"[a-z]?\d{5,}[a-z]?", tok):
+            continue  # SKU / product codes
+        if tok in ("mujer", "woman", "women", "womens"):
+            tok = "w"
+        if tok == "v" and out and out[-1].isdigit():
+            continue
+        out.append(tok)
+    return out
+
+
+def _years(toks: list[str]) -> set[str]:
+    """Two-digit tokens that look like season years (23..29)."""
+    return {t for t in toks if re.fullmatch(r"2[3-9]", t)}
+
+
+def match_score(query: str, candidate: str) -> float:
+    """Similarity in [0, 1] between a reference racket name and a shop listing.
+
+    Returns 0 when the candidate is clearly another product (accessory, pack,
+    different season, or a variant such as "Light" / "Woman" / "CTR").
+    """
+    q = tokens(query)
+    c = tokens(candidate)
+    if not q or not c:
+        return 0.0
+    qs, cs = set(q), set(c)
+    if cs & ACCESSORY_WORDS and not qs & ACCESSORY_WORDS:
+        return 0.0
+    if _years(qs) != _years(cs):
+        return 0.0
+    core_q = qs - COLOR_WORDS
+    if not core_q <= cs:
+        return 0.0
+    extra = cs - qs - COLOR_WORDS
+    if extra & VARIANT_WORDS:
+        return 0.0
+    if len(extra) > 2:
+        return 0.0
+    # Colour words only count when both sides mention colours.
+    if (qs & COLOR_WORDS) and (cs & COLOR_WORDS) and not (qs & COLOR_WORDS) <= cs:
+        return 0.0
+    union = core_q | (cs - COLOR_WORDS)
+    return len(core_q) / len(union)
+
+
+def family_key(brand: str, model: str) -> str:
+    """Group variants of the same racket ("Vertex 04 25 Woman" -> "bullpadel vertex 04")."""
+    toks = [
+        t
+        for t in tokens(f"{brand} {model}")
+        if t not in COLOR_WORDS and t not in {"w"} and not re.fullmatch(r"2[3-9]", t)
+    ]
+    return " ".join(toks[:3])

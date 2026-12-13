@@ -164,8 +164,8 @@ def bullets(items: Sequence[str], marker: str, marker_style: str, text_style: st
     return grid
 
 
-def specs_table(racket: Racket) -> Table:
-    """Key specs as a compact two-row table (labels above values)."""
+def specs_table(racket: Racket, per_row: int = 6) -> Table:
+    """Key specs as a compact table: labels above values, ``per_row`` specs per line."""
     pairs = [
         ("Shape", racket.shape.value),
         ("Sweet spot", racket.sweet_spot),
@@ -175,10 +175,14 @@ def specs_table(racket: Racket) -> Table:
         ("Level", " / ".join(lv.value for lv in racket.levels)),
     ]
     table = Table.grid(padding=(0, 3))
-    for _ in pairs:
+    for _ in range(per_row):
         table.add_column(no_wrap=True)
-    table.add_row(*(Text(label, style="dim") for label, _ in pairs))
-    table.add_row(*(Text(value, style="bold") for _, value in pairs))
+    for start in range(0, len(pairs), per_row):
+        chunk = pairs[start : start + per_row]
+        if start:
+            table.add_row()
+        table.add_row(*(Text(label, style="dim") for label, _ in chunk))
+        table.add_row(*(Text(value, style="bold") for _, value in chunk))
     return table
 
 
@@ -186,7 +190,8 @@ def recommendation_panel(
     rec: Recommendation, position: int, show_images: bool, width: int
 ) -> Panel:
     racket = rec.racket
-    body: list = [specs_table(racket), Text(""), Text(describe(racket))]
+    per_row = 6 if width >= 115 else 3
+    body: list = [specs_table(racket, per_row), Text(""), Text(describe(racket))]
 
     if rec.reasons:
         body += [Text(""), Text("Why it suits you", style=f"bold {ACCENT}")]

@@ -21,11 +21,10 @@ from padel_recommender.catalog import catalog_metadata, load_catalog, racket_to_
 from padel_recommender.models import Racket, Recommendation, UserProfile
 from padel_recommender.questionnaire import ANY, QUESTIONS, Question, build_profile
 from padel_recommender.recommender import describe, recommend
-from padel_recommender.stores import STORES, get_store
+from padel_recommender.stores import LINK_ONLY_STORES, STORES, get_store
 
 ACCENT = "bright_green"
 MEDALS = ("1st", "2nd", "3rd")
-LINK_ONLY_STORES = ("decathlon",)  # shops without public price data: shown as search links
 
 
 # --------------------------------------------------------------------------- #
@@ -93,7 +92,8 @@ def profile_summary(answers: dict[str, str]) -> Text:
 # --------------------------------------------------------------------------- #
 # Results                                                                      #
 # --------------------------------------------------------------------------- #
-def price_table(racket: Racket) -> Table:
+def price_table(racket: Racket) -> Group:
+    """Price ranking (cheapest first), product links, and link-only shops."""
     table = Table(box=box.SIMPLE_HEAD, show_edge=False, pad_edge=False, expand=False)
     table.add_column("#", justify="right", style="dim")
     table.add_column("Shop", style="bold")
@@ -104,31 +104,33 @@ def price_table(racket: Racket) -> Table:
 
     offers = racket.sorted_offers()
     cheapest = racket.best_price
+    links = Text(style="dim")
     for rank, offer in enumerate(offers, start=1):
         store = get_store(offer.store)
         name = Text(store.name, style=f"link {offer.url}")
         price_style = f"bold {ACCENT}" if rank == 1 and offer.in_stock else ""
-        diff = (
-            "" if cheapest is None or offer.price == cheapest else f"+{offer.price - cheapest:.2f}"
-        )
+        diff = ""
+        if offer.in_stock and cheapest is not None and offer.price > cheapest:
+            diff = f"+{offer.price - cheapest:.2f}"
         stock = Text("in stock", style="green") if offer.in_stock else Text("sold out", style="red")
         checked = "live" if offer.live else offer.checked_at
         table.add_row(
             str(rank), name, Text(f"{offer.price:.2f} EUR", style=price_style), diff, stock, checked
         )
-    for store_id in LINK_ONLY_STORES:
-        if store_id in {o.store for o in offers}:
-            continue
-        store = STORES[store_id]
-        table.add_row(
-            "",
-            Text(store.name, style=f"link {store.search_link(racket.name)}"),
-            Text("check site", style="dim"),
-            "",
-            "",
-            "",
-        )
-    return table
+        links.append(f"  {rank}. {offer.url}\n", style=f"dim link {offer.url}")
+
+    others = Text("  Also check: ", style="dim")
+    sold_here = {o.store for o in offers}
+    extra = [STORES[s] for s in LINK_ONLY_STORES if s not in sold_here]
+    for i, store in enumerate(extra):
+        if i:
+            others.append(" · ", style="dim")
+        others.append(store.name, style=f"underline link {store.search_link(racket.name)}")
+    links.rstrip()
+    parts: list = [table, links]
+    if extra:
+        parts.append(others)
+    return Group(*parts)
 
 
 def specs_line(racket: Racket) -> Text:

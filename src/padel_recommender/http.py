@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import os
 import threading
@@ -17,6 +18,7 @@ import time
 import urllib.error
 import urllib.request
 import urllib.robotparser
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -47,6 +49,18 @@ class Response:
     fetched_at: float  # Unix time of the download
     from_cache: bool  # True when the body comes from the disk cache
     stale: bool = False  # True when it is an expired copy used because the download failed
+
+
+def _decode_body(body: bytes, encoding: str) -> bytes:
+    encoding = encoding.lower().strip()
+    if encoding == "gzip":
+        return gzip.decompress(body)
+    if encoding == "deflate":
+        try:
+            return zlib.decompress(body)
+        except zlib.error:
+            return zlib.decompress(body, -zlib.MAX_WBITS)  # raw deflate
+    return body
 
 
 class HttpClient:
@@ -175,11 +189,13 @@ class HttpClient:
                     headers={
                         "User-Agent": USER_AGENT,
                         "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
+                        # Product pages are ~1 MB of HTML: compression makes them ~8x smaller.
+                        "Accept-Encoding": "gzip, deflate",
                     },
                 )
                 try:
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                        return resp.read()
+                        return _decode_body(resp.read(), resp.headers.get("Content-Encoding", ""))
                 except urllib.error.HTTPError as exc:
                     last_error = exc
                     if exc.code not in (429, 500, 502, 503, 504):

@@ -88,3 +88,17 @@ def test_offline_without_cache_raises(tmp_path):
     client._download = offline
     with pytest.raises(FetchError):
         client.fetch("https://s/never-downloaded")
+
+
+def test_compressed_responses_are_decoded():
+    import gzip
+    import zlib
+
+    from padel_recommender.http import _decode_body
+
+    body = b"<html>pala</html>" * 100
+    assert _decode_body(gzip.compress(body), "gzip") == body
+    assert _decode_body(zlib.compress(body), "deflate") == body
+    raw = zlib.compressobj(wbits=-zlib.MAX_WBITS)
+    assert _decode_body(raw.compress(body) + raw.flush(), "deflate") == body
+    assert _decode_body(body, "") == body

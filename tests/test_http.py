@@ -33,3 +33,58 @@ def test_cache_dir_env_override(monkeypatch, tmp_path):
 
 def test_user_agent_is_honest():
     assert "padel-recommender" in USER_AGENT and "github.com" in USER_AGENT
+
+
+def _client_with_cached(tmp_path, url, age_seconds, max_age, download):
+    import os
+    import time
+
+    client = HttpClient(cache=tmp_path, max_age=max_age)
+    path = client._cache_path(url)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"old copy")
+    then = time.time() - age_seconds
+    os.utime(path, (then, then))
+    client._download = download
+    return client
+
+
+def test_fresh_cache_is_used_without_downloading(tmp_path):
+    def download(url):
+        raise AssertionError("should not download")
+
+    client = _client_with_cached(tmp_path, "https://s/x", 60, 12 * 3600, download)
+    response = client.fetch("https://s/x")
+    assert response.body == b"old copy" and response.from_cache and not response.stale
+
+
+def test_expired_cache_is_downloaded_again(tmp_path):
+    client = _client_with_cached(tmp_path, "https://s/x", 13 * 3600, 12 * 3600, lambda u: b"new")
+    response = client.fetch("https://s/x")
+    assert response.body == b"new" and not response.from_cache
+    assert client._cache_path("https://s/x").read_bytes() == b"new"
+
+
+def test_expired_cache_is_used_when_offline(tmp_path):
+    from padel_recommender.http import FetchError
+
+    def offline(url):
+        raise FetchError("no connection")
+
+    client = _client_with_cached(tmp_path, "https://s/x", 3 * 86400, 0, offline)
+    response = client.fetch("https://s/x")
+    assert response.body == b"old copy" and response.stale
+
+
+def test_offline_without_cache_raises(tmp_path):
+    import pytest
+
+    from padel_recommender.http import FetchError
+
+    def offline(url):
+        raise FetchError("no connection")
+
+    client = HttpClient(cache=tmp_path)
+    client._download = offline
+    with pytest.raises(FetchError):
+        client.fetch("https://s/never-downloaded")

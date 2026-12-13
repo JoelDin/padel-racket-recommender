@@ -3,7 +3,9 @@
 * Identifies itself with an honest User-Agent.
 * Honours robots.txt.
 * Throttles requests per host and backs off on HTTP 429 / 5xx.
-* Optionally caches responses on disk (used by the catalog builder and images).
+* Optionally caches responses on disk. Cached copies expire after ``max_age``
+  seconds; when a page can't be downloaded (e.g. no internet connection), the
+  last downloaded copy is used instead, whatever its age.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import time
 import urllib.error
 import urllib.request
 import urllib.robotparser
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -38,6 +41,14 @@ class FetchError(RuntimeError):
     pass
 
 
+@dataclass(frozen=True)
+class Response:
+    body: bytes
+    fetched_at: float  # Unix time of the download
+    from_cache: bool  # True when the body comes from the disk cache
+    stale: bool = False  # True when it is an expired copy used because the download failed
+
+
 class HttpClient:
     def __init__(
         self,
@@ -47,8 +58,11 @@ class HttpClient:
         cache: Path | None = None,
         respect_robots: bool = True,
         host_intervals: dict[str, float] | None = None,
+        max_age: float | None = None,
     ) -> None:
+        """``max_age``: seconds a cached copy stays valid (None: forever, 0: always refetch)."""
         self.min_interval = min_interval
+        self.max_age = max_age
         self.host_intervals = host_intervals or {}
         self.timeout = timeout
         self.retries = retries
@@ -106,19 +120,45 @@ class HttpClient:
             return 0.0
 
     # -- public API ----------------------------------------------------------------
-    def get_bytes(self, url: str, use_cache: bool = True) -> bytes:
+    def fetch(self, url: str, use_cache: bool = True) -> Response:
+        """Download ``url`` (or read a valid cached copy).
+
+        If the download fails and an expired cached copy exists, that copy is
+        returned with ``stale=True`` instead of raising.
+        """
         path = self._cache_path(url)
-        if use_cache and path is not None and path.exists():
-            return path.read_bytes()
+        cached_at = path.stat().st_mtime if path is not None and path.exists() else None
+        if use_cache and cached_at is not None:
+            fresh = self.max_age is None or time.time() - cached_at <= self.max_age
+            if fresh:
+                return Response(path.read_bytes(), cached_at, from_cache=True)
+        try:
+            body = self._download(url)
+        except FetchError:
+            if cached_at is None:
+                raise
+            return Response(path.read_bytes(), cached_at, from_cache=True, stale=True)
+        if path is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(body)
+        return Response(body, time.time(), from_cache=False)
+
+    def get_bytes(self, url: str, use_cache: bool = True) -> bytes:
+        return self.fetch(url, use_cache=use_cache).body
+
+    def get_text(self, url: str, use_cache: bool = True) -> str:
+        return self.get_bytes(url, use_cache=use_cache).decode("utf-8", "ignore")
+
+    def _download(self, url: str) -> bytes:
         if not self.allowed(url):
             raise FetchError(f"robots.txt disallows {url}")
-
         host = urlsplit(url).netloc
         interval = max(self.host_intervals.get(host, self.min_interval), self.crawl_delay(url))
         delay = 2.0
         last_error: Exception | None = None
         with self._host_lock(host):
-            for _attempt in range(self.retries + 1):
+            for attempt in range(self.retries + 1):
+                last_attempt = attempt == self.retries
                 wait = self._last_hit.get(host, 0) + interval - time.monotonic()
                 if wait > 0:
                     time.sleep(wait)
@@ -132,28 +172,18 @@ class HttpClient:
                 )
                 try:
                     with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                        body = resp.read()
-                    break
+                        return resp.read()
                 except urllib.error.HTTPError as exc:
                     last_error = exc
-                    if exc.code in (429, 500, 502, 503, 504):
+                    if exc.code not in (429, 500, 502, 503, 504):
+                        raise FetchError(f"HTTP {exc.code} for {url}") from exc
+                    if not last_attempt:
                         retry_after = exc.headers.get("Retry-After", "")
                         pause = float(retry_after) if retry_after.isdigit() else delay
                         time.sleep(min(pause, 60))
-                        delay *= 2
-                        continue
-                    raise FetchError(f"HTTP {exc.code} for {url}") from exc
                 except (urllib.error.URLError, TimeoutError, OSError) as exc:
                     last_error = exc
-                    time.sleep(delay)
-                    delay *= 2
-            else:
-                raise FetchError(f"Giving up on {url}: {last_error}")
-
-        if path is not None:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(body)
-        return body
-
-    def get_text(self, url: str, use_cache: bool = True) -> str:
-        return self.get_bytes(url, use_cache=use_cache).decode("utf-8", "ignore")
+                    if not last_attempt:
+                        time.sleep(delay)
+                delay *= 2
+        raise FetchError(f"Giving up on {url}: {last_error}")

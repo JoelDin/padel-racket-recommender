@@ -12,6 +12,9 @@ best**. For each racket you get:
 - a short **description** and **why it suits you** (and any caveats),
 - a **price ranking across Spanish shops**, from cheapest to most expensive, with links.
 
+Prefer tapping to typing? The same recommender runs as a web app for phones, tablets and
+computers: [padel-racket-recommender-gui](https://github.com/JoelDin/padel-racket-recommender-gui).
+
 ![Demo](docs/demo.svg)
 
 ---

@@ -112,14 +112,24 @@ padel-recommender -a level=beginner -a play_style=control --json
 
 ```json
 {
-  "profile": { "level": "beginner", "play_style": "control", "...": "..." },
+  "profile": { "level": "beginner", "play_style": "control", "budget": null, "...": "..." },
+  "notes": [],
   "recommendations": [
     {
       "rank": 1,
-      "score": 97.4,
-      "reasons": ["Designed for beginners like you.", "..."],
-      "description": "Control-oriented racket with a round shape ...",
-      "racket": { "brand": "...", "model": "...", "offers": [{ "store": "...", "price": 59.95 }] }
+      "score": 99.5,
+      "reasons": [
+        "Designed for beginners like you.",
+        "Built for control: placement, lobs and a solid defensive game."
+      ],
+      "warnings": [],
+      "description": "Control-oriented racket with a round shape and a large, forgiving sweet spot. ...",
+      "racket": {
+        "brand": "Bullpadel",
+        "model": "Discover CTR 2025",
+        "shape": "round",
+        "offers": [{ "store": "padelnuestro", "price": 47.95, "in_stock": true, "url": "..." }]
+      }
     }
   ]
 }

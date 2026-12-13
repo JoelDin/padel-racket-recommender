@@ -85,3 +85,17 @@ def test_offline_fallback_and_offline_flag_notes(catalog_file, capsys):
 def test_json_reports_price_source(catalog_file, capsys):
     main(["--catalog", str(catalog_file), "--json", "--offline"])
     assert json.loads(capsys.readouterr().out)["prices"].startswith("Offline mode")
+
+
+def test_why_explains_a_racket(catalog_file, capsys):
+    args = ["--catalog", str(catalog_file), "--no-images", "--offline", "-a", "level=beginner"]
+    main([*args, "--why", "power hard"])
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Why not?" in out and "Where it loses points" in out and "-a play_style=power" in out
+
+    main([*args, "--why", "nothing like this"])
+    assert "No racket called" in capsys.readouterr().out
+
+    main(["--catalog", str(catalog_file), "--json", "--offline", "--why", "power hard"])
+    why = json.loads(capsys.readouterr().out)["why"]
+    assert why["racket"] and why["change_answers"]["play_style"] == "power"

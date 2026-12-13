@@ -20,6 +20,7 @@ from rich.text import Text
 
 from padel_recommender import __version__
 from padel_recommender.catalog import catalog_metadata, load_catalog, racket_to_dict
+from padel_recommender.explain import Explanation, explain
 from padel_recommender.models import Racket, Recommendation, UserProfile
 from padel_recommender.prices.live import RefreshReport, recommend_with_live_prices
 from padel_recommender.questionnaire import ANY, QUESTIONS, Question, build_profile
@@ -275,6 +276,63 @@ def show_results(
     )
 
 
+def _answer_label(question_id: str, value: str) -> str:
+    question = next(q for q in QUESTIONS if q.id == question_id)
+    option = question.option(value)
+    return option.label if option else value
+
+
+def why_panel(exp: Explanation | None, query: str, catalog_size: int) -> Panel:
+    """How a racket the player asked about fits their answers."""
+    if exp is None:
+        body = Text.assemble(
+            (f"No racket called “{query}” in the catalog ({catalog_size} rackets).\n", "bold"),
+            "It may be sold out in every shop we check, or not sold by them. "
+            "Try fewer words, e.g. just the model name.",
+        )
+        return Panel(body, title="Why not?", title_align="left", border_style="yellow")
+
+    racket = exp.racket
+    rows: list = [Text(exp.verdict, style="bold green" if exp.in_top else "bold")]
+    if exp.gaps:
+        rows.append(Text("\nWhere it loses points for your answers", style=f"bold {ACCENT}"))
+        gaps = Table.grid(padding=(0, 2))
+        for label, detail, points in exp.gaps:
+            gaps.add_row(Text(f"-{points:.0f}", style="red"), Text(label, style="bold"), detail)
+        rows.append(Padding(gaps, (0, 0, 0, 2)))
+    if exp.changes:
+        where = f"#{exp.ideal_rank}" if exp.ideal_rank else "?"
+        rows.append(
+            Text(
+                f"\nAnswers that make it a perfect match (it would be {where})",
+                style=f"bold {ACCENT}",
+            )
+        )
+        changes = Table.grid(padding=(0, 2))
+        for key, value in exp.changes.items():
+            shown = value if key == "brands" else _answer_label(key, value)
+            changes.add_row(Text(key.replace("_", " "), style="dim"), shown)
+        rows.append(Padding(changes, (0, 0, 0, 2)))
+        command = " ".join(
+            f"-a {k}={v}" for k, v in exp.ideal_answers.items() if v not in ("any", "", "no")
+        )
+        rows.append(Text(f"\npadel-recommender {command}", style="dim"))
+    if exp.others:
+        names = ", ".join(r.name for r in exp.others)
+        rows.append(Text(f"\nAlso matching “{query}”: {names}", style="dim"))
+    return Panel(
+        Group(*rows),
+        title=Text.assemble(
+            ("" if exp.in_top else "Why not? ", "bold"), (racket.name, f"bold {ACCENT}")
+        ),
+        subtitle=f"match {exp.score:.0f}%",
+        subtitle_align="right",
+        title_align="left",
+        border_style=ACCENT if exp.in_top else "yellow",
+        padding=(1, 2),
+    )
+
+
 def price_source_note(report: RefreshReport | None, meta: dict) -> str:
     """One line telling where the prices on screen come from."""
     snapshot = f"the catalog snapshot from {meta.get('generated_at', 'its last build')}"
@@ -335,6 +393,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     # Prices are live by default now; kept so old commands keep working.
     parser.add_argument("--live-prices", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--why",
+        metavar="NAME",
+        help='explain how a racket fits your answers, e.g. --why "nox ml10 pro cup"',
+    )
     parser.add_argument("--no-images", action="store_true", help="do not draw racket photos")
     parser.add_argument("-n", "--top", type=int, default=3, help="number of rackets (default 3)")
     parser.add_argument("--json", action="store_true", help="print the result as JSON")
@@ -411,6 +474,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             recs, notes, report = recommend_with_live_prices(rackets, profile, top_n=args.top)
     if unknown:
         notes.insert(0, f"Unknown brand(s) ignored: {', '.join(unknown)}.")
+    why = explain(rackets, profile, args.why, top_n=args.top) if args.why else None
 
     if args.json:
         payload = {
@@ -431,6 +495,23 @@ def main(argv: Sequence[str] | None = None) -> int:
                 for i, rec in enumerate(recs)
             ],
         }
+        if args.why:
+            payload["why"] = (
+                None
+                if why is None
+                else {
+                    "racket": why.racket.name,
+                    "score": why.score,
+                    "rank": why.rank,
+                    "in_top": why.in_top,
+                    "verdict": why.verdict,
+                    "gaps": [
+                        {"criterion": c, "detail": d, "points": round(p, 1)} for c, d, p in why.gaps
+                    ],
+                    "change_answers": why.changes,
+                    "rank_with_changes": why.ideal_rank,
+                }
+            )
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
 
@@ -438,6 +519,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         console.print()
         console.print(profile_summary(answers))
     show_results(console, recs, notes, not args.no_images, price_source_note(report, meta))
+    if args.why:
+        console.print()
+        console.print(why_panel(why, args.why, len(rackets)))
     return 0
 
 

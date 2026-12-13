@@ -58,6 +58,8 @@ VARIANT_WORDS = {
     "team", "elite", "junior", "jr", "edition", "ltd", "limited", "w", "soft", "hard", "air",
     "attack", "technical", "tech", "plus", "max", "ultra", "geo", "carbon", "x", "lt",
     "advance", "advanced", "master", "mini", "kids", "kid", "nino", "nina", "infantil",
+    "tour", "final", "finals", "premier", "se", "special", "mx", "evo", "motion", "boy", "girl",
+    "touch", "speed", "extreme", "radical", "gravity", "comp", "competition", "woman",
 }  # fmt: skip
 ACCESSORY_WORDS = {
     "pack", "llavero", "mochila", "paletero", "funda", "protector", "overgrip", "grip",
@@ -116,8 +118,10 @@ def _years(toks: list[str]) -> set[str]:
 def match_score(query: str, candidate: str) -> float:
     """Similarity in [0, 1] between a reference racket name and a shop listing.
 
-    Returns 0 when the candidate is clearly another product (accessory, pack,
-    different season, or a variant such as "Light" / "Woman" / "CTR").
+    Returns 0 when the candidate is clearly another product: an accessory or a
+    pack, another season, another model number, or a variant such as "Light",
+    "Woman", "CTR" or "Tour Final". Harmless extra words (player names, colours)
+    and a season year present on only one side lower the score a little.
     """
     q = tokens(query)
     c = tokens(candidate)
@@ -126,21 +130,22 @@ def match_score(query: str, candidate: str) -> float:
     qs, cs = set(q), set(c)
     if cs & ACCESSORY_WORDS and not qs & ACCESSORY_WORDS:
         return 0.0
-    if _years(qs) != _years(cs):
+    qy, cy = _years(qs), _years(cs)
+    if qy and cy and qy != cy:
         return 0.0
-    core_q = qs - COLOR_WORDS
+    core_q = qs - COLOR_WORDS - qy
     if not core_q <= cs:
         return 0.0
-    extra = cs - qs - COLOR_WORDS
+    extra = cs - qs - COLOR_WORDS - cy
     if extra & VARIANT_WORDS:
         return 0.0
-    if len(extra) > 2:
-        return 0.0
+    if any(ch.isdigit() for tok in extra for ch in tok):
+        return 0.0  # another model number ("st4", "05"...)
     # Colour words only count when both sides mention colours.
     if (qs & COLOR_WORDS) and (cs & COLOR_WORDS) and not (qs & COLOR_WORDS) <= cs:
         return 0.0
-    union = core_q | (cs - COLOR_WORDS)
-    return len(core_q) / len(union)
+    score = 1.0 - 0.04 * len(extra) - (0.1 if qy != cy else 0.0)
+    return max(score, 0.0)
 
 
 def family_key(brand: str, model: str) -> str:

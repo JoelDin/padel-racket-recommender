@@ -34,7 +34,8 @@ def test_same_racket_matches(candidate):
         "Llavero Bullpadel Vertex 04 2025",  # accessory
         "Bullpadel Vertex 04 Comfort 2025",  # variant
         "Bullpadel Vertex 05 2025",  # other model
-        "Bullpadel Vertex 04",  # no season given
+        "Pala Bullpadel Juan Tello Vertex 04 Tour Finals 25",  # special edition
+        "Bullpadel Vertex 04 Hybrid 2025",  # variant
     ],
 )
 def test_different_products_do_not_match(candidate):
@@ -43,3 +44,18 @@ def test_different_products_do_not_match(candidate):
 
 def test_family_key_groups_variants():
     assert family_key("Bullpadel", "Vertex 04 25 Woman") == family_key("Bullpadel", "Vertex 04")
+
+
+def test_player_names_and_missing_year_are_tolerated():
+    exact = match_score("Bullpadel Vertex 04 25", "Bullpadel Vertex 04 2025")
+    with_player = match_score(
+        "Bullpadel Vertex 04 25", "pala bullpadel juan tello vertex 04 2025"
+    )
+    no_year = match_score("Bullpadel Vertex 05", "Bullpadel Vertex 05 2026")
+    assert exact == 1.0
+    assert 0.6 <= with_player < exact
+    assert 0.6 <= no_year < exact
+
+
+def test_other_model_number_in_extras_is_rejected():
+    assert match_score("Siux Electra Pro", "Siux Electra Pro ST4 2025") == 0.0

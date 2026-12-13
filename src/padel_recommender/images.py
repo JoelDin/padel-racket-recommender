@@ -24,7 +24,7 @@ _client: HttpClient | None = None
 def _http() -> HttpClient:
     global _client
     if _client is None:
-        _client = HttpClient(min_interval=0.2, timeout=15, retries=1, cache=cache_dir() / "images")
+        _client = HttpClient(min_interval=0.2, timeout=10, retries=0, cache=cache_dir() / "images")
     return _client
 
 

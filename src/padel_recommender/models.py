@@ -94,6 +94,7 @@ class Racket:
     finish: str = ""
     weight: str = ""  # e.g. "360-375 g" when the shop publishes it
     image_url: str = ""
+    popularity: float = 0.0  # 0..1, from the reference shop's own ranking
     offers: list[Offer] = field(default_factory=list)
 
     @property

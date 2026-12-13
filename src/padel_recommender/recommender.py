@@ -32,6 +32,7 @@ WEIGHTS = {
     "arm": 12.0,
     "audience": 6.0,
     "brand": 8.0,
+    "popularity": 4.0,
 }
 
 SWEET_SPOT_ORDER = {"large": 0, "medium": 1, "small": 2}
@@ -201,6 +202,13 @@ def _brand_criterion(racket: Racket, profile: UserProfile) -> _Criterion | None:
     )
 
 
+def _popularity_criterion(racket: Racket, _profile: UserProfile) -> _Criterion:
+    reason = ""
+    if racket.popularity >= 0.9:
+        reason = "Featured near the top of Padel Nuestro's racket catalog."
+    return _Criterion(WEIGHTS["popularity"], racket.popularity, reason)
+
+
 def score_racket(racket: Racket, profile: UserProfile) -> Recommendation:
     criteria = [
         _level_criterion(racket, profile),
@@ -211,6 +219,7 @@ def score_racket(racket: Racket, profile: UserProfile) -> Recommendation:
         _arm_criterion(racket, profile),
         _audience_criterion(racket, profile),
         _brand_criterion(racket, profile),
+        _popularity_criterion(racket, profile),
     ]
     active = [c for c in criteria if c is not None]
     total_weight = sum(c.weight for c in active)
@@ -252,6 +261,7 @@ def recommend(
         key=lambda rec: (
             -rec.score,
             (rec.racket.audience == Audience.WOMEN) != bool(profile.women_models),
+            -len({o.store for o in rec.racket.offers if o.in_stock}),
             rec.racket.best_price or 1e9,
         )
     )

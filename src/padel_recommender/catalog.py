@@ -39,6 +39,7 @@ def racket_from_dict(data: dict[str, Any]) -> Racket:
         finish=data.get("finish", ""),
         weight=data.get("weight", ""),
         image_url=data.get("image_url", ""),
+        popularity=float(data.get("popularity", 0.0)),
         offers=[Offer(**offer) for offer in data.get("offers", [])],
     )
 

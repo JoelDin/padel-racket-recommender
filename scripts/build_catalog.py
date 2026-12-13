@@ -421,6 +421,8 @@ def main() -> int:
 
     log("[3/4] Sorting")
     rackets.sort(key=lambda r: r._rank)  # type: ignore[attr-defined]
+    for i, racket in enumerate(rackets):
+        racket.popularity = round(1 - i / max(len(rackets) - 1, 1), 3)
     log("[4/4] Writing catalog")
     save_catalog(
         rackets,

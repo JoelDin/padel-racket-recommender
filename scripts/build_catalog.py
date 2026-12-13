@@ -106,7 +106,7 @@ STYLES = {
 }
 LEVELS = {
     "principiante": (Level.BEGINNER, Level.INTERMEDIATE),
-    "avanzado": (Level.ADVANCED,),
+    "avanzado": (Level.ADVANCED, Level.PRO),
     "profesional": (Level.PRO,),
 }
 MATERIAL_WORDS = {

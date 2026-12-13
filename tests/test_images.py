@@ -13,7 +13,7 @@ def _racket_like() -> Image.Image:
 
 def test_trim_removes_white_margins():
     trimmed = trim(_racket_like())
-    assert trimmed.size[0] <= 102 and trimmed.size[1] <= 262
+    assert trimmed.size[0] <= 106 and trimmed.size[1] <= 266
 
 
 def test_render_respects_size_and_uses_half_blocks():
@@ -29,3 +29,14 @@ def test_render_transparent_png():
     img.putpixel((5, 5), (0, 0, 255, 255))
     text = render_image(img, max_width=10, max_height=10)
     assert text.plain.strip()
+
+
+def test_white_parts_inside_the_racket_are_kept():
+    img = Image.new("RGB", (60, 60), "white")
+    draw = ImageDraw.Draw(img)
+    draw.ellipse((5, 5, 55, 55), fill=(30, 30, 30))
+    draw.ellipse((22, 22, 38, 38), fill="white")  # white area enclosed by the dark ring
+    text = render_image(img, max_width=30, max_height=15)
+    middle = text.plain.split("\n")[len(text.plain.split("\n")) // 2]
+    centre = middle[len(middle) // 2]
+    assert centre != " "  # drawn as white, not as transparent background

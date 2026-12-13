@@ -12,7 +12,7 @@ from __future__ import annotations
 import io
 from functools import lru_cache
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageOps
 from rich.style import Style
 from rich.text import Text
 
@@ -54,11 +54,43 @@ def trim(img: Image.Image, threshold: int = 18) -> Image.Image:
     bg = Image.new("RGB", rgb.size, rgb.getpixel((0, 0)))
     diff = ImageChops.difference(rgb, bg).convert("L").point(lambda p: 255 if p > threshold else 0)
     box = diff.getbbox()
-    return rgb.crop(box) if box else rgb
+    if not box:
+        return rgb
+    # Keep a thin margin of backdrop so the background flood fill can reach it.
+    return ImageOps.expand(rgb.crop(box), border=2, fill=rgb.getpixel((0, 0)))
 
 
-def _is_background(pixel: tuple[int, int, int], cutoff: int = 238) -> bool:
-    return min(pixel) >= cutoff
+def _close(a: tuple[int, int, int], b: tuple[int, int, int], tolerance: int) -> bool:
+    return max(abs(a[0] - b[0]), abs(a[1] - b[1]), abs(a[2] - b[2])) <= tolerance
+
+
+def background_mask(img: Image.Image, tolerance: int = 24) -> list[list[bool]]:
+    """Pixels connected to the border that share the border colour (flood fill).
+
+    Only the photo's backdrop becomes transparent: white parts *inside* the
+    racket (e.g. a white frame) are kept.
+    """
+    w, h = img.size
+    px = img.load()
+    mask = [[False] * w for _ in range(h)]
+    corners = [px[0, 0], px[w - 1, 0], px[0, h - 1], px[w - 1, h - 1]]
+    ref = max(corners, key=corners.count)
+    stack = [(x, y) for x in range(w) for y in (0, h - 1)]
+    stack += [(x, y) for y in range(h) for x in (0, w - 1)]
+    while stack:
+        x, y = stack.pop()
+        if mask[y][x] or not _close(px[x, y], ref, tolerance):
+            continue
+        mask[y][x] = True
+        if x > 0:
+            stack.append((x - 1, y))
+        if x < w - 1:
+            stack.append((x + 1, y))
+        if y > 0:
+            stack.append((x, y - 1))
+        if y < h - 1:
+            stack.append((x, y + 1))
+    return mask
 
 
 def render_image(img: Image.Image, max_width: int = 28, max_height: int = 22) -> Text:
@@ -74,13 +106,14 @@ def render_image(img: Image.Image, max_width: int = 28, max_height: int = 22) ->
     new_h += new_h % 2  # need an even number of pixel rows
     img = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
     px = img.load()
+    bg = background_mask(img)
 
     text = Text(no_wrap=True, overflow="crop")
     for y in range(0, new_h, 2):
         for x in range(new_w):
             top = px[x, y]
             bottom = px[x, y + 1]
-            top_bg, bottom_bg = _is_background(top), _is_background(bottom)
+            top_bg, bottom_bg = bg[y][x], bg[y + 1][x]
             if top_bg and bottom_bg:
                 text.append(" ")
             elif bottom_bg:

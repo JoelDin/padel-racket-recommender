@@ -152,6 +152,8 @@ def translate_material(value: str) -> str:
         if re.fullmatch(r"\d+k", word):
             words.insert(0, word.upper())
             continue
+        if word.endswith("eva") and len(word) > 3:
+            word = word[:-3] + "-EVA"  # "multieva" -> "multi-EVA"
         mapped = MATERIAL_WORDS.get(word, word)
         if mapped:
             words.append(mapped)

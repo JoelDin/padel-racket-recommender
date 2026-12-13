@@ -12,11 +12,14 @@ Pipeline
    product pages to get the current price and stock (schema.org data).
 
 The crawler is polite: honest User-Agent, robots.txt, per-host delays and an
-on-disk cache (``scripts/.raw``) so re-runs do not hit the shops again.
+on-disk cache (``scripts/.raw``). Cached pages expire after 12 hours, so a
+re-run within that window resumes quickly and a later run downloads everything
+again; ``--refresh`` forces a full download right away.
 
 Usage::
 
-    python scripts/build_catalog.py --limit 200
+    python scripts/build_catalog.py --limit 300
+    python scripts/build_catalog.py --refresh   # ignore the cache
 """
 
 from __future__ import annotations
@@ -58,11 +61,13 @@ from padel_recommender.prices.extract import extract_product  # noqa: E402
 OUTPUT = ROOT / "src" / "padel_recommender" / "data" / "rackets.json"
 RAW_CACHE = ROOT / "scripts" / ".raw"
 TODAY = date.today().isoformat()
+CACHE_MAX_AGE = 12 * 3600  # seconds
 MATCH_THRESHOLD = 0.6
 
 client = HttpClient(
     min_interval=1.0,
     cache=RAW_CACHE,
+    max_age=CACHE_MAX_AGE,
     host_intervals={
         "www.zonadepadel.es": 5.0,  # Crawl-delay: 5 in robots.txt
         "www.tiendapadelpoint.com": 2.0,
@@ -76,10 +81,19 @@ def log(msg: str) -> None:
 
 def fetch(url: str) -> str:
     try:
-        return client.get_text(url)
+        response = client.fetch(url)
     except FetchError as exc:
         log(f"  ! {exc}")
         return ""
+    if response.stale:
+        log(f"  ! could not download {url}, using the copy cached on {_when(response)}")
+    return response.body.decode("utf-8", "ignore")
+
+
+def _when(response) -> str:
+    from datetime import datetime
+
+    return datetime.fromtimestamp(response.fetched_at).strftime("%Y-%m-%d %H:%M")
 
 
 # --------------------------------------------------------------------------- #
@@ -403,11 +417,18 @@ def collect_offers(store: str, rackets: list[Racket], max_pages: int) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--limit", type=int, default=200, help="max rackets in the catalog")
+    parser.add_argument("--limit", type=int, default=300, help="max rackets in the catalog")
     parser.add_argument("--max-pages", type=int, default=40, help="max listing pages per source")
     parser.add_argument("--stores", default=",".join(SOURCES), help="comma separated store ids")
     parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument(
+        "--refresh",
+        action="store_true",
+        help="download every page again, ignoring the 12-hour cache",
+    )
     args = parser.parse_args()
+    if args.refresh:
+        client.max_age = 0
 
     rackets = load_reference(args.limit, args.max_pages)
     stores = [s for s in args.stores.split(",") if s]

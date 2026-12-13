@@ -41,7 +41,7 @@ def ask_question(console: Console, question: Question, index: int, total: int) -
 
     if question.free_text:
         return Prompt.ask(
-            Text("  Your answer", style=ACCENT),
+            Text("  Your answer ", style=ACCENT) + Text("(Enter = skip)", style="dim"),
             default=question.default,
             show_default=False,
             console=console,
@@ -51,15 +51,25 @@ def ask_question(console: Console, question: Question, index: int, total: int) -
     table.add_column(justify="right", style=ACCENT)
     table.add_column(style="bold")
     table.add_column(style="dim")
-    default_number = "1"
+    table.add_column(style="dim italic")
+    default_number, default_label = "1", question.options[0].label
     for number, option in enumerate(question.options, start=1):
-        table.add_row(f"{number})", option.label, option.hint)
-        if option.key == question.default:
-            default_number = str(number)
+        is_default = option.key == question.default
+        if is_default:
+            default_number, default_label = str(number), option.label
+        table.add_row(f"{number})", option.label, option.hint, "← default" if is_default else "")
     console.print(Padding(table, (0, 0, 0, 2)))
     choices = [str(n) for n in range(1, len(question.options) + 1)]
+    prompt = Text("  Choose ", style=ACCENT) + Text(
+        f"1-{len(choices)}, Enter = {default_label}", style="dim"
+    )
     answer = Prompt.ask(
-        Text("  Choose", style=ACCENT), choices=choices, default=default_number, console=console
+        prompt,
+        choices=choices,
+        default=default_number,
+        show_choices=False,
+        show_default=False,
+        console=console,
     )
     return question.options[int(answer) - 1].key
 

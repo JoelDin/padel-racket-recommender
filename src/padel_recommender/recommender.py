@@ -8,6 +8,7 @@ the profile (e.g. beginners get forgiving rackets) or left out of the weighting.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from padel_recommender.models import (
@@ -237,14 +238,16 @@ def _active_criteria(racket: Racket, profile: UserProfile) -> dict[str, _Criteri
 def score_breakdown(racket: Racket, profile: UserProfile) -> dict[str, float]:
     """Points (out of 100) the racket loses on each criterion that counts for this player."""
     active = _active_criteria(racket, profile)
-    total_weight = sum(c.weight for c in active.values())
+    total_weight = math.fsum(c.weight for c in active.values())
     return {key: 100.0 * c.weight * (1 - c.score) / total_weight for key, c in active.items()}
 
 
 def score_racket(racket: Racket, profile: UserProfile) -> Recommendation:
     active = list(_active_criteria(racket, profile).values())
-    total_weight = sum(c.weight for c in active)
-    score = 100.0 * sum(c.weight * c.score for c in active) / total_weight
+    # math.fsum is exactly rounded, so scores are identical on every Python version
+    # (sum() of floats became more precise in Python 3.12).
+    total_weight = math.fsum(c.weight for c in active)
+    score = 100.0 * math.fsum(c.weight * c.score for c in active) / total_weight
     ranked = sorted(active, key=lambda c: -c.weight)
     reasons = [c.reason for c in ranked if c.reason and c.score > 0.9]
     warnings = [c.warning for c in active if c.warning and c.score < 0.6]

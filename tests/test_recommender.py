@@ -151,3 +151,18 @@ def test_budget_relaxes_when_only_one_model_line_fits(catalog):
     profile = UserProfile(level=Level.BEGINNER, play_style=PlayStyle.CONTROL, budget=70)
     recs, notes = recommend(variants + catalog, profile)
     assert len(recs) == 3 and notes
+
+
+def test_scores_do_not_depend_on_float_summation_order(catalog):
+    """Scores use math.fsum, so they match on every Python version (sum() changed in 3.12)."""
+    import math
+
+    from padel_recommender.recommender import _active_criteria
+
+    profile = UserProfile(level=Level.ADVANCED, play_style=PlayStyle.POWER, arm_issues=True)
+    for racket in catalog:
+        active = list(_active_criteria(racket, profile).values())
+        total = math.fsum(c.weight for c in active)
+        terms = [c.weight * c.score for c in active]
+        expected = round(100.0 * math.fsum(reversed(terms)) / total, 1)
+        assert score_racket(racket, profile).score == expected

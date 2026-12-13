@@ -39,9 +39,10 @@ best**. For each racket you get:
   have elbow pain).
 - **Real catalog**: hundreds of rackets currently on sale in Spain, with real specs (shape,
   balance, hardness, core, face, level, play type) taken from shop listings.
-- **Price comparison** across Padel Nuestro, PadelPoint, Zona de Padel, Street Padel and Padel
-  Pro Shop, sorted cheapest first, with stock status and a link to each product page. Decathlon
-  does not publish machine-readable prices, so a search link is shown instead.
+- **Price comparison** across Padel Nuestro, PadelPoint and Zona de Padel, sorted cheapest
+  first, with stock status and a link to each product page. Shops that block automated price
+  reading (Decathlon, Padel Market, Street Padel, Time2Padel and Padel Pro Shop) get a one-click
+  search link for the racket instead.
 - **Live prices** on demand (`--live-prices`): re-reads the price from each shop's product page
   before showing the results.
 - **Racket photos in the terminal**, drawn with Unicode half blocks in true colour. Works in any
@@ -188,9 +189,11 @@ The catalog (`src/padel_recommender/data/rackets.json`) is built by
 | [Padel Nuestro](https://www.padelnuestro.com) | Specs, photo, price | Racket category pages + product pages |
 | [PadelPoint](https://www.tiendapadelpoint.com) | Price | Product sitemap + product pages |
 | [Zona de Padel](https://www.zonadepadel.es) | Price | Racket category pages + product pages |
-| [Street Padel](https://www.streetpadel.com) | Price | Racket collection pages + product pages |
-| [Padel Pro Shop](https://padelproshop.com) | Price | Racket collection pages + product pages |
-| [Decathlon](https://www.decathlon.es) | — | Search link only (no machine-readable prices) |
+| [Decathlon](https://www.decathlon.es) | Search link | Blocks automated clients (HTTP 403) |
+| [Padel Market](https://padelmarket.com/es-eu), [Street Padel](https://www.streetpadel.com), [Time2Padel](https://time2padel.com), [Padel Pro Shop](https://padelproshop.com) | Search link | Their platform rejects automated clients (HTTP 429) |
+
+Shops that refuse automated clients are not worked around: the app links to the racket's
+search results on their website so you can check the price there with one click.
 
 How prices are matched between shops:
 

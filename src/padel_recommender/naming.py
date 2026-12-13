@@ -69,9 +69,7 @@ _NOISE = {"pala", "palas", "padel", "racket", "raqueta", "de", "the", "smu", "p"
 
 
 def strip_accents(text: str) -> str:
-    return "".join(
-        c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)
-    )
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
 
 
 def pretty_model(model: str) -> str:

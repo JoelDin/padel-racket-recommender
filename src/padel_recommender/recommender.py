@@ -1,0 +1,289 @@
+"""Scoring engine: rank rackets for a given player profile.
+
+Each racket gets a weighted score in [0, 100] built from independent criteria
+(level, play style, sweet spot, hardness, balance, arm comfort, brand...).
+Criteria the player has no preference on are either inferred from the rest of
+the profile (e.g. beginners get forgiving rackets) or left out of the weighting.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from padel_recommender.models import (
+    SCALE,
+    Audience,
+    Balance,
+    Hardness,
+    Level,
+    PlayStyle,
+    Racket,
+    Recommendation,
+    Shape,
+    UserProfile,
+)
+
+WEIGHTS = {
+    "level": 24.0,
+    "style": 24.0,
+    "sweet_spot": 14.0,
+    "hardness": 14.0,
+    "balance": 10.0,
+    "arm": 12.0,
+    "audience": 6.0,
+    "brand": 8.0,
+}
+
+SWEET_SPOT_ORDER = {"large": 0, "medium": 1, "small": 2}
+STYLE_TO_BALANCE = {
+    PlayStyle.CONTROL: Balance.LOW,
+    PlayStyle.ALL_ROUND: Balance.MEDIUM,
+    PlayStyle.POWER: Balance.HIGH,
+}
+STYLE_TO_SWEET_SPOT = {
+    PlayStyle.CONTROL: "large",
+    PlayStyle.ALL_ROUND: "medium",
+    PlayStyle.POWER: "small",
+}
+
+SHAPE_TEXT = {
+    Shape.ROUND: "round shape with a large, forgiving sweet spot",
+    Shape.TEARDROP: "teardrop shape that balances power and control",
+    Shape.HYBRID: "hybrid shape that blends control and power",
+    Shape.DIAMOND: "diamond shape that concentrates power in the upper part of the face",
+}
+BALANCE_TEXT = {
+    Balance.LOW: "low (handle-side) balance, so it is light and quick in the hand",
+    Balance.MEDIUM: "medium balance that feels stable without tiring the arm",
+    Balance.HIGH: "head-heavy balance that adds weight behind every smash",
+}
+HARDNESS_TEXT = {
+    Hardness.SOFT: "soft core that gives ball exit with little effort and spares the arm",
+    Hardness.MEDIUM: "medium-feel core that mixes touch and punch",
+    Hardness.HARD: "hard core that gives precision and maximum power on full swings",
+}
+STYLE_TEXT = {
+    PlayStyle.CONTROL: "control-oriented",
+    PlayStyle.ALL_ROUND: "all-round",
+    PlayStyle.POWER: "power-oriented",
+}
+LEVEL_TEXT = {
+    Level.BEGINNER: "beginners",
+    Level.INTERMEDIATE: "intermediate players",
+    Level.ADVANCED: "advanced players",
+    Level.PRO: "competition players",
+}
+
+
+@dataclass
+class _Criterion:
+    weight: float
+    score: float  # 0..1
+    reason: str = ""
+    warning: str = ""
+
+
+def _distance_score(a: int, b: int, near: float = 0.45) -> float:
+    return {0: 1.0, 1: near}.get(abs(a - b), 0.0)
+
+
+def _level_criterion(racket: Racket, profile: UserProfile) -> _Criterion:
+    want = profile.level
+    if want in racket.levels:
+        return _Criterion(WEIGHTS["level"], 1.0, f"Designed for {LEVEL_TEXT[want]} like you.")
+    gaps = [lv.rank - want.rank for lv in racket.levels]
+    gap = min(gaps, key=abs) if gaps else 3
+    if gap > 0:  # racket aimed at a higher level: demanding
+        score = {1: 0.45, 2: 0.1}.get(gap, 0.0)
+        return _Criterion(
+            WEIGHTS["level"],
+            score,
+            warning="Aimed at a higher level than yours: it will be more demanding.",
+        )
+    score = {-1: 0.55, -2: 0.2}.get(gap, 0.0)
+    return _Criterion(
+        WEIGHTS["level"],
+        score,
+        warning="Aimed at a lower level: you may outgrow it soon.",
+    )
+
+
+def _style_criterion(racket: Racket, profile: UserProfile) -> _Criterion:
+    score = _distance_score(SCALE[racket.play_style], SCALE[profile.play_style])
+    reason = ""
+    if score == 1.0:
+        reason = {
+            PlayStyle.CONTROL: "Built for control: placement, lobs and a solid defensive game.",
+            PlayStyle.ALL_ROUND: "All-round racket: equally comfortable defending and attacking.",
+            PlayStyle.POWER: "Built for power: it rewards aggressive net play and smashes.",
+        }[racket.play_style]
+    return _Criterion(WEIGHTS["style"], score, reason)
+
+
+def _sweet_spot_criterion(racket: Racket, profile: UserProfile) -> _Criterion | None:
+    explicit = profile.sweet_spot is not None
+    wanted = profile.sweet_spot
+    if wanted is None:
+        wanted = "large" if profile.level == Level.BEGINNER else None
+    if wanted is None:
+        return None
+    score = _distance_score(SWEET_SPOT_ORDER[racket.sweet_spot], SWEET_SPOT_ORDER[wanted], 0.5)
+    reason = ""
+    if score == 1.0 and explicit:
+        reason = (
+            f"{racket.sweet_spot.capitalize()} sweet spot, as you asked "
+            f"({SHAPE_TEXT[racket.shape]})."
+        )
+    elif score == 1.0:
+        reason = "Large sweet spot that forgives off-centre hits while you learn."
+    weight = WEIGHTS["sweet_spot"] if explicit else WEIGHTS["sweet_spot"] * 0.7
+    return _Criterion(weight, score, reason)
+
+
+def _hardness_criterion(racket: Racket, profile: UserProfile) -> _Criterion | None:
+    wanted = profile.hardness
+    explicit = wanted is not None
+    if wanted is None and profile.level == Level.BEGINNER:
+        wanted = Hardness.SOFT
+    if wanted is None:
+        return None
+    score = _distance_score(SCALE[racket.hardness], SCALE[wanted], 0.5)
+    reason = ""
+    if score == 1.0 and explicit:
+        reason = f"{racket.hardness.value.capitalize()} feel, matching your preference."
+    weight = WEIGHTS["hardness"] if explicit else WEIGHTS["hardness"] * 0.6
+    return _Criterion(weight, score, reason)
+
+
+def _balance_criterion(racket: Racket, profile: UserProfile) -> _Criterion:
+    explicit = profile.balance is not None
+    wanted = profile.balance or STYLE_TO_BALANCE[profile.play_style]
+    score = _distance_score(SCALE[racket.balance], SCALE[wanted], 0.5)
+    reason = ""
+    if score == 1.0 and explicit:
+        reason = f"{racket.balance.value.capitalize()} balance, just how you like it."
+    weight = WEIGHTS["balance"] if explicit else WEIGHTS["balance"] * 0.6
+    return _Criterion(weight, score, reason)
+
+
+def _arm_criterion(racket: Racket, profile: UserProfile) -> _Criterion | None:
+    if not profile.arm_issues:
+        return None
+    score = {Hardness.SOFT: 1.0, Hardness.MEDIUM: 0.6, Hardness.HARD: 0.0}[racket.hardness]
+    if racket.balance == Balance.HIGH:
+        score *= 0.6
+    reason = warning = ""
+    if score >= 0.6:
+        reason = "Arm-friendly: soft feel and a balance that limits vibrations to the elbow."
+    else:
+        warning = "Firm or head-heavy: not ideal if you have elbow or shoulder pain."
+    return _Criterion(WEIGHTS["arm"], score, reason, warning)
+
+
+def _audience_criterion(racket: Racket, profile: UserProfile) -> _Criterion | None:
+    if profile.women_models is None:
+        return None
+    if profile.women_models:
+        score = 1.0 if racket.audience == Audience.WOMEN else 0.55
+        reason = "Women's version: lighter and easier to swing." if score == 1.0 else ""
+        return _Criterion(WEIGHTS["audience"], score, reason)
+    return None
+
+
+def _brand_criterion(racket: Racket, profile: UserProfile) -> _Criterion | None:
+    if not profile.brands:
+        return None
+    hit = racket.brand.lower() in profile.brands
+    return _Criterion(
+        WEIGHTS["brand"],
+        1.0 if hit else 0.0,
+        f"From {racket.brand}, one of your preferred brands." if hit else "",
+    )
+
+
+def score_racket(racket: Racket, profile: UserProfile) -> Recommendation:
+    criteria = [
+        _level_criterion(racket, profile),
+        _style_criterion(racket, profile),
+        _sweet_spot_criterion(racket, profile),
+        _hardness_criterion(racket, profile),
+        _balance_criterion(racket, profile),
+        _arm_criterion(racket, profile),
+        _audience_criterion(racket, profile),
+        _brand_criterion(racket, profile),
+    ]
+    active = [c for c in criteria if c is not None]
+    total_weight = sum(c.weight for c in active)
+    score = 100.0 * sum(c.weight * c.score for c in active) / total_weight
+    ranked = sorted(active, key=lambda c: -c.weight)
+    reasons = [c.reason for c in ranked if c.reason and c.score > 0.9]
+    warnings = [c.warning for c in active if c.warning and c.score < 0.6]
+    return Recommendation(racket=racket, score=round(score, 1), reasons=reasons, warnings=warnings)
+
+
+def _eligible(racket: Racket, profile: UserProfile, budget: float | None) -> bool:
+    if profile.women_models is False and racket.audience == Audience.WOMEN:
+        return False
+    if not any(o.in_stock for o in racket.offers):
+        return False
+    price = racket.best_price
+    return not (budget is not None and (price is None or price > budget))
+
+
+def recommend(
+    rackets: list[Racket], profile: UserProfile, top_n: int = 3
+) -> tuple[list[Recommendation], list[str]]:
+    """Return the ``top_n`` best rackets (one per model family) and global notes."""
+    notes: list[str] = []
+    pool = [r for r in rackets if _eligible(r, profile, profile.budget)]
+    if len(pool) < top_n and profile.budget is not None:
+        notes.append(
+            f"Few rackets fit a {profile.budget:.0f} EUR budget, "
+            "so some slightly more expensive options are included."
+        )
+        pool = [r for r in rackets if _eligible(r, profile, profile.budget * 1.25)]
+        if len(pool) < top_n:
+            pool = [r for r in rackets if _eligible(r, profile, None)]
+
+    scored = [score_racket(r, profile) for r in pool]
+    # Highest score first. On ties, unisex models win unless women's models were
+    # requested, then the cheaper racket.
+    scored.sort(
+        key=lambda rec: (
+            -rec.score,
+            (rec.racket.audience == Audience.WOMEN) != bool(profile.women_models),
+            rec.racket.best_price or 1e9,
+        )
+    )
+
+    picks: list[Recommendation] = []
+    seen: set[str] = set()
+    for rec in scored:
+        if rec.racket.family in seen:
+            continue
+        seen.add(rec.racket.family)
+        picks.append(rec)
+        if len(picks) == top_n:
+            break
+    return picks, notes
+
+
+def describe(racket: Racket) -> str:
+    """Short English description built from the racket's specs."""
+    levels = sorted(racket.levels, key=lambda lv: lv.rank)
+    if len(levels) == 1:
+        level_text = LEVEL_TEXT[levels[0]]
+    else:
+        level_text = f"{LEVEL_TEXT[levels[0]]} to {LEVEL_TEXT[levels[-1]]}"
+    materials = []
+    if racket.core:
+        materials.append(f"{racket.core} core")
+    if racket.face:
+        materials.append(f"{racket.face} faces")
+    mat = f" Made with a {' and '.join(materials)}." if materials else ""
+    audience = " Women's version." if racket.audience == Audience.WOMEN else ""
+    return (
+        f"{STYLE_TEXT[racket.play_style].capitalize()} racket with a {SHAPE_TEXT[racket.shape]}, "
+        f"{BALANCE_TEXT[racket.balance]} and a {HARDNESS_TEXT[racket.hardness]}.{mat} "
+        f"Aimed at {level_text}.{audience}"
+    )

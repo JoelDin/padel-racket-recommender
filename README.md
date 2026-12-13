@@ -37,8 +37,9 @@ best**. For each racket you get:
 - **Transparent scoring**: every recommendation comes with a match percentage, the reasons it
   fits you and warnings when something might not suit you (for example a hard racket if you
   have elbow pain).
-- **Real catalog**: hundreds of rackets currently on sale in Spain, with real specs (shape,
-  balance, hardness, core, face, level, play type) taken from shop listings.
+- **Real catalog**: ~300 rackets from 25 brands currently on sale in Spain, with real specs
+  (shape, balance, hardness, core, face, level, play type) taken from shop listings, and more than
+  500 prices.
 - **Price comparison** across Padel Nuestro, PadelPoint and Zona de Padel, sorted cheapest
   first, with stock status and a link to each product page. Shops that block automated price
   reading (Decathlon, Padel Market, Street Padel, Time2Padel and Padel Pro Shop) get a one-click
@@ -156,13 +157,13 @@ example *medium* when you asked for *hard*) and 0 for a clear mismatch.
 
 | Criterion | Weight | Notes |
 | --- | --- | --- |
-| Level | 24 | Rackets for a higher level score lower (they are demanding); rackets for a lower level score a bit higher (you would outgrow them). |
+| Level | 24 | Rackets for a higher level score lower (they are demanding), rackets for a lower level a bit higher (you would outgrow them). Advanced players get specialised rackets ahead of "every level" ones. |
 | Play style | 24 | Defensive → control rackets, attacking → power rackets. |
 | Sweet spot | 14 | Derived from the shape. If you have no preference, beginners get a large sweet spot. |
 | Hardness | 14 | If you have no preference, beginners get softer rackets. |
 | Balance | 10 | If you have no preference, it follows your play style. |
 | Arm comfort | 12 | Only when you report arm issues: favours soft, low-balance rackets. |
-| Women's models | 6 | Only when you prefer them. |
+| Women's models | 6 / 18 | Women's models go after unisex ones unless you prefer them (then they get a strong boost) or exclude them (then they are filtered out). |
 | Favourite brands | 8 | Only when you name some. |
 | Popularity | 4 | Small bonus for rackets the shop features near the top of its catalog. |
 
@@ -173,8 +174,8 @@ weight) or left out of the average. Then:
    fewer than three rackets fit your budget, the budget is relaxed by 25% and you are told so.
 2. Rackets are sorted by score. Ties go to unisex models (unless you asked for women's
    models), then to rackets sold in more shops, then to the cheaper one.
-3. Only **one racket per model family** is kept, so you don't get three colours of the same
-   racket.
+3. Only **one racket per model line** is kept (no three colours or seasons of the same racket)
+   and **at most two per brand**, unless you named that brand as a favourite.
 
 Descriptions and "why it suits you" texts are generated from the racket's specs and your
 answers, so they are always consistent with the data.

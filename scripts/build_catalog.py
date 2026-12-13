@@ -47,6 +47,7 @@ from padel_recommender.models import (  # noqa: E402
 )
 from padel_recommender.naming import (  # noqa: E402
     ACCESSORY_WORDS,
+    _years,
     match_score,
     pretty_model,
     strip_accents,
@@ -134,6 +135,7 @@ MATERIAL_WORDS = {
     "rugosa": "rough",
     "lisa": "smooth",
     "arenosa": "sandy",
+    "aluminio": "aluminium",
     "3d": "3D",
 }
 
@@ -142,23 +144,33 @@ def _key(value: str) -> str:
     return strip_accents(value).lower().strip()
 
 
-def translate_material(value: str) -> str:
-    """'Fibra De Vidrio' -> 'fibreglass', 'Carbono 12k' -> '12K carbon'."""
-    low = _key(value)
-    if "fibra de vidrio" in low:
-        low = low.replace("fibra de vidrio", "fibreglass")
-    words = []
-    for word in re.split(r"[\s/]+", low):
+def _translate_part(part: str) -> str:
+    if "fibra de vidrio" in part:
+        part = part.replace("fibra de vidrio", "fibreglass")
+    words: list[str] = []
+    for word in part.split():
         if re.fullmatch(r"\d+k", word):
             words.insert(0, word.upper())
             continue
         if word.endswith("eva") and len(word) > 3:
-            word = word[:-3] + "-EVA"  # "multieva" -> "multi-EVA"
+            word = word[:-3].rstrip("-") + "-EVA"  # "multieva" / "x-eva" -> "multi-EVA" / "x-EVA"
         mapped = MATERIAL_WORDS.get(word, word)
         if mapped:
             words.append(mapped)
-    text = " ".join(words).replace("eva", "EVA").replace("EVAEVA", "EVA")
-    return re.sub(r"\s+", " ", text).strip()
+    return " ".join(words).replace("eva", "EVA").replace("EVAEVA", "EVA")
+
+
+def translate_material(value: str) -> str:
+    """'Fibra De Vidrio' -> 'fibreglass', 'Carbono 12k' -> '12K carbon'.
+
+    Lists such as 'Carbono, Fibra De Vidrio' or '16K Aluminio + Carbono' are
+    translated item by item and joined with "and".
+    """
+    parts = [_translate_part(p.strip()) for p in re.split(r"[,+/]| y ", _key(value))]
+    parts = list(dict.fromkeys(p for p in parts if p))
+    # Drop items already covered by a more specific one ("carbon" vs "16K carbon").
+    parts = [p for p in parts if not any(p != q and p in q for q in parts)]
+    return " and ".join(parts)
 
 
 def _first(mapping: dict, raw: str):
@@ -341,7 +353,10 @@ SOURCES: dict[str, Callable[[int], Listing]] = {
 # --------------------------------------------------------------------------- #
 # 4. Matching + prices                                                         #
 # --------------------------------------------------------------------------- #
-PRICE_BAND = (0.6, 1.6)  # a match must cost between 60% and 160% of the reference price
+# A match must cost between 60% and 160% of the reference price, or between 75% and 133%
+# when only one of the two names states a season (it could be another season's model).
+PRICE_BAND = (0.6, 1.6)
+PRICE_BAND_SEASON_UNSURE = (0.75, 1.33)
 MAX_CANDIDATES = 3
 
 
@@ -371,7 +386,10 @@ def collect_offers(store: str, rackets: list[Racket], max_pages: int) -> int:
             if product.name and match_score(query, product.name) == 0:
                 continue  # the product page title disagrees with the listing
             ratio = product.price / reference
-            if not PRICE_BAND[0] <= ratio <= PRICE_BAND[1]:
+            band = PRICE_BAND
+            if bool(_years(set(tokens(query)))) != bool(_years(set(tokens(product.name or _name)))):
+                band = PRICE_BAND_SEASON_UNSURE
+            if not band[0] <= ratio <= band[1]:
                 continue  # implausible price: probably another season or a pack
             distance = abs(product.price - reference)
             if best is None or distance < best[0]:

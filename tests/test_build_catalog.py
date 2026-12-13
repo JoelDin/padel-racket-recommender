@@ -47,8 +47,8 @@ def pn_page(**overrides) -> str:
 def test_parse_pn_racket_maps_specs_to_english():
     racket = build.parse_pn_racket("https://pn/vertex", pn_page(), rank=0)
     assert racket.brand == "Bullpadel"
-    assert racket.model == "Vertex 04 25"
-    assert racket.id == "bullpadel-vertex-04-25"
+    assert racket.model == "Vertex 04 2025"
+    assert racket.id == "bullpadel-vertex-04-2025"
     assert (racket.shape, racket.balance, racket.hardness) == (
         Shape.DIAMOND,
         Balance.HIGH,
@@ -81,6 +81,11 @@ def test_parse_pn_racket_rejects_junior_or_incomplete(override):
         ("Carbono 3k y Aramida", "3K carbon and aramid"),
         ("Hard Eva", "hard EVA"),
         ("Multieva", "multi-EVA"),
+        ("X-Eva", "x-EVA"),
+        ("Carbono, Fibra De Vidrio", "carbon and fibreglass"),
+        ("16K Aluminio + Carbono", "16K aluminium and carbon"),
+        ("Brillo, Mate", "gloss and matte"),
+        ("Aluminio + Carbono, Carbono 16k", "aluminium and 16K carbon"),
     ],
 )
 def test_translate_material(raw, expected):

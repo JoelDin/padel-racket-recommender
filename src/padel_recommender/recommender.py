@@ -131,10 +131,8 @@ def _sweet_spot_criterion(racket: Racket, profile: UserProfile) -> _Criterion | 
     score = _distance_score(SWEET_SPOT_ORDER[racket.sweet_spot], SWEET_SPOT_ORDER[wanted], 0.5)
     reason = ""
     if score == 1.0 and explicit:
-        reason = (
-            f"{racket.sweet_spot.capitalize()} sweet spot, as you asked "
-            f"({SHAPE_TEXT[racket.shape]})."
-        )
+        spot = racket.sweet_spot.capitalize()
+        reason = f"{spot} sweet spot ({racket.shape.value} shape), as you asked."
     elif score == 1.0:
         reason = "Large sweet spot that forgives off-centre hits while you learn."
     weight = WEIGHTS["sweet_spot"] if explicit else WEIGHTS["sweet_spot"] * 0.7

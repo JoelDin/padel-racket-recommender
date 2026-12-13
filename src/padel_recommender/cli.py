@@ -133,6 +133,16 @@ def price_table(racket: Racket) -> Group:
     return Group(*parts)
 
 
+def bullets(items: Sequence[str], marker: str, marker_style: str, text_style: str) -> Table:
+    """Bulleted list with a hanging indent, so wrapped lines stay aligned."""
+    grid = Table.grid(padding=(0, 1))
+    grid.add_column(width=3, justify="right", style=marker_style)
+    grid.add_column(ratio=1, style=text_style)
+    for item in items:
+        grid.add_row(marker, item)
+    return grid
+
+
 def specs_line(racket: Racket) -> Text:
     levels = ", ".join(lv.value for lv in racket.levels)
     pairs = [
@@ -160,10 +170,9 @@ def recommendation_panel(
 
     if rec.reasons:
         body += [Text(""), Text("Why it suits you", style=f"bold {ACCENT}")]
-        body += [Text("  • ") + Text(reason) for reason in rec.reasons]
+        body.append(bullets(rec.reasons, "•", ACCENT, ""))
     if rec.warnings:
-        body += [Text("")]
-        body += [Text("  ! ", style="yellow bold") + Text(w, style="yellow") for w in rec.warnings]
+        body += [Text(""), bullets(rec.warnings, "!", "bold yellow", "yellow")]
     body += [
         Text(""),
         Text("Where to buy it (cheapest first)", style=f"bold {ACCENT}"),

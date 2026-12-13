@@ -143,6 +143,13 @@ class HttpClient:
             path.write_bytes(body)
         return Response(body, time.time(), from_cache=False)
 
+    def cached(self, url: str) -> Response | None:
+        """The last downloaded copy of ``url``, whatever its age, without any network access."""
+        path = self._cache_path(url)
+        if path is None or not path.exists():
+            return None
+        return Response(path.read_bytes(), path.stat().st_mtime, from_cache=True, stale=True)
+
     def get_bytes(self, url: str, use_cache: bool = True) -> bytes:
         return self.fetch(url, use_cache=use_cache).body
 

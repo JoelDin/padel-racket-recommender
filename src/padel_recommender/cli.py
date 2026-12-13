@@ -24,6 +24,7 @@ from padel_recommender.recommender import describe, recommend
 from padel_recommender.stores import LINK_ONLY_STORES, STORES, get_store
 
 ACCENT = "bright_green"
+BADGE = "bold #0b1f0b on #4ade80"
 MEDALS = ("1st", "2nd", "3rd")
 
 
@@ -125,7 +126,10 @@ def price_table(racket: Racket) -> Group:
     for i, store in enumerate(extra):
         if i:
             others.append(" · ", style="dim")
-        others.append(store.name, style=f"underline link {store.search_link(racket.name)}")
+        others.append(
+            store.name.replace(" ", "\u00a0"),
+            style=f"underline link {store.search_link(racket.name)}",
+        )
     links.rstrip()
     parts: list = [table, links]
     if extra:
@@ -157,8 +161,9 @@ def specs_line(racket: Racket) -> Text:
     for i, (label, value) in enumerate(pairs):
         if i:
             text.append("  ·  ", style="dim")
-        text.append(f"{label} ", style="dim")
-        text.append(value, style="bold")
+        # Non-breaking spaces keep each label next to its value when the line wraps.
+        text.append(f"{label}\u00a0", style="dim")
+        text.append(value.replace(" ", "\u00a0"), style="bold")
     return text
 
 

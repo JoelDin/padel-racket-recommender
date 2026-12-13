@@ -18,7 +18,7 @@ again; ``--refresh`` forces a full download right away.
 
 Usage::
 
-    python scripts/build_catalog.py --limit 300
+    python scripts/build_catalog.py --limit 300   # only the first 300 rackets
     python scripts/build_catalog.py --refresh   # ignore the cache
 """
 
@@ -217,13 +217,61 @@ def parse_pn_racket(url: str, page: str, rank: int) -> Racket | None:
         style = {Shape.ROUND: PlayStyle.CONTROL, Shape.DIAMOND: PlayStyle.POWER}.get(
             shape, PlayStyle.ALL_ROUND
         )
-    brand = (product.brand or attrs.get("Marca", "")).strip()
-    if not brand:
+    return _new_racket(
+        product,
+        brand=product.brand or attrs.get("Marca", ""),
+        jugador=jugador,
+        offer=Offer("padelnuestro", url, product.price, product.in_stock, TODAY),
+        rank=rank,
+        shape=shape,
+        balance=balance,
+        hardness=hardness,
+        levels=tuple(sorted(set(levels), key=lambda lv: lv.rank)),
+        play_style=style,
+        core=translate_material(attrs.get("Núcleo", "")),
+        face=translate_material(attrs.get("Cara", "")),
+        finish=translate_material(attrs.get("Acabado", "")),
+    )
+
+
+# Brand spellings that differ between shops ("Dunlop Padel", "Star Vie"...).
+# Zona de Padel writes Enebe as "Nb" (it sounds the same in Spanish).
+BRAND_ALIASES = {"nb": "Enebe", "star vie": "StarVie"}
+KNOWN_BRANDS: dict[str, str] = {}  # filled with Padel Nuestro's spellings, the reference
+
+
+def canonical_brand(brand: str) -> str:
+    key = _key(brand)
+    if key in BRAND_ALIASES:
+        return BRAND_ALIASES[key]
+    for candidate in (key, re.sub(r"\s+padel$", "", key)):
+        if candidate in KNOWN_BRANDS:
+            return KNOWN_BRANDS[candidate]
+    return brand
+
+
+def _brand_spellings(brand: str) -> set[str]:
+    key = _key(brand)
+    spellings = {key, key + " padel", key.replace(" ", ""), key.replace("-", " ")}
+    spellings |= {alias for alias, name in BRAND_ALIASES.items() if name == brand}
+    return spellings
+
+
+def _new_racket(
+    product, brand: str, jugador: str, offer: Offer, rank: int, **specs
+) -> Racket | None:
+    """Build a Racket from a shop's product page data and its parsed specs."""
+    brand = canonical_brand(brand.strip())
+    if not brand or not product.name:
         return None
-    raw_name = product.name
-    if _key(raw_name).startswith(_key(brand)):
-        raw_name = raw_name[len(brand) :]
+    raw_name = re.sub(r"^pala\s+(de\s+padel\s+)?", "", product.name.strip(), flags=re.I)
+    for alias in sorted(_brand_spellings(brand), key=len, reverse=True):
+        if _key(raw_name).startswith(alias + " "):
+            raw_name = raw_name[len(alias) :]
+            break
     model = pretty_model(raw_name.strip())
+    if not model:
+        return None
     brand = brand if not brand.isupper() else brand.title()
     audience = Audience.WOMEN if "mujer" in jugador and "hombre" not in jugador else Audience.UNISEX
     if audience == Audience.UNISEX and set(tokens(model)) & {"w"}:
@@ -232,23 +280,94 @@ def parse_pn_racket(url: str, page: str, rank: int) -> Racket | None:
         id=re.sub(r"[^a-z0-9]+", "-", _key(f"{brand} {model}")).strip("-"),
         brand=brand,
         model=model,
-        shape=shape,
-        balance=balance,
-        hardness=hardness,
-        levels=tuple(sorted(set(levels), key=lambda lv: lv.rank)),
-        play_style=style,
         audience=audience,
-        core=translate_material(attrs.get("Núcleo", "")),
-        face=translate_material(attrs.get("Cara", "")),
-        finish=translate_material(attrs.get("Acabado", "")),
         image_url=product.image,
-        offers=[
-            Offer("padelnuestro", url, product.price, product.in_stock, TODAY),
-        ],
+        offers=[offer],
+        **specs,
     )
     racket._rank = rank  # type: ignore[attr-defined]
     racket._query = f"{brand} {product.name}"  # type: ignore[attr-defined]
     return racket
+
+
+# Zona de Padel product pages list their specs as "info-name: info-value" pairs.
+ZDP_INFO_RE = re.compile(
+    r'<span class="info-name">\s*([^<:]+?):?\s*</span>\s*'
+    r'<span class="info-value">\s*([^<]*?)\s*</span>'
+)
+ZDP_HARDNESS = {"blando": Hardness.SOFT, "medio": Hardness.MEDIUM, "duro": Hardness.HARD}
+ZDP_LEVELS = {
+    "iniciacion": (Level.BEGINNER, Level.INTERMEDIATE),
+    "intermedio": (Level.INTERMEDIATE,),
+    "avanzado": (Level.ADVANCED, Level.PRO),
+    "profesional": (Level.PRO,),
+}
+
+
+def _values(value: str) -> list[str]:
+    return [v for v in (w.strip() for w in _key(value).split(",")) if v]
+
+
+def parse_zdp_racket(url: str, page: str, rank: int) -> Racket | None:
+    """A racket from a Zona de Padel product page.
+
+    Zona de Padel gives shape, level, play style, feel, core and main material,
+    but no balance: it is derived from the shape (compared against the rackets
+    both shops sell, that is right most of the time). A feel listed as a range
+    ("Duro, Medio") counts as medium, which is how Padel Nuestro rates most of them.
+    """
+    info = {k.strip(): html.unescape(v).strip() for k, v in ZDP_INFO_RE.findall(page)}
+    product = extract_product(page)
+    if product.price is None or not product.in_stock:
+        return None
+    jugador = _key(info.get("Jugador", ""))
+    if "nino" in jugador or "junior" in jugador:
+        return None
+    shape = _first(SHAPES, info.get("Forma", ""))
+    feels = [ZDP_HARDNESS[v] for v in _values(info.get("Tacto", "")) if v in ZDP_HARDNESS]
+    hardness = feels[0] if len(feels) == 1 else (Hardness.MEDIUM if feels else None)
+    styles = [STYLES[v] for v in _values(info.get("Juego", "")) if v in STYLES]
+    levels = sorted(
+        {lv for v in _values(info.get("Nivel", "")) for lv in ZDP_LEVELS.get(v, ())},
+        key=lambda lv: lv.rank,
+    )
+    if not (shape and hardness and levels):
+        return None
+    if len(styles) == 1:
+        style = styles[0]
+    elif styles:
+        style = PlayStyle.ALL_ROUND
+    else:
+        style = {Shape.ROUND: PlayStyle.CONTROL, Shape.DIAMOND: PlayStyle.POWER}.get(
+            shape, PlayStyle.ALL_ROUND
+        )
+    if shape == Shape.DIAMOND:
+        balance = Balance.HIGH
+    elif shape == Shape.ROUND and style == PlayStyle.CONTROL:
+        balance = Balance.LOW
+    else:
+        balance = Balance.MEDIUM
+    return _new_racket(
+        product,
+        brand=product.brand or "",
+        jugador=jugador,
+        offer=Offer("zonadepadel", url, product.price, product.in_stock, TODAY),
+        rank=rank,
+        shape=shape,
+        balance=balance,
+        hardness=hardness,
+        levels=tuple(levels),
+        play_style=style,
+        core=translate_material(info.get("Núcleo", "")),
+        face=translate_material(info.get("Material Principal", "")),
+        weight=_weight(info.get("Peso", "")),
+    )
+
+
+def _weight(value: str) -> str:
+    """'360-375 gr.' -> '360-375 g'."""
+    match = re.search(r"\d{3}(\s*-\s*\d{3})?", value)
+    return f"{match.group(0).replace(' ', '')} g" if match else ""
 
 
 def crawl_padel_nuestro(max_pages: int) -> list[tuple[str, str]]:
@@ -266,7 +385,7 @@ def crawl_padel_nuestro(max_pages: int) -> list[tuple[str, str]]:
 
 
 def load_reference(limit: int, max_pages: int) -> list[Racket]:
-    log("[1/4] Reading the Padel Nuestro racket catalog")
+    log("[1/5] Reading the Padel Nuestro racket catalog")
     listing = crawl_padel_nuestro(max_pages)
     listing = [
         (u, n)
@@ -276,10 +395,11 @@ def load_reference(limit: int, max_pages: int) -> list[Racket]:
     rackets: list[Racket] = []
     ids: set[str] = set()
     for rank, (url, _name) in enumerate(listing):
-        if len(rackets) >= limit:
+        if limit and len(rackets) >= limit:
             break
         racket = parse_pn_racket(url, fetch(url), rank)
-        if racket is None or racket.id in ids or not racket.offers[0].in_stock:
+        # Rackets sold out at Padel Nuestro are kept for now: another shop may have them.
+        if racket is None or racket.id in ids:
             continue
         ids.add(racket.id)
         rackets.append(racket)
@@ -415,9 +535,34 @@ def collect_offers(store: str, rackets: list[Racket], max_pages: int) -> int:
     return added
 
 
+def load_zdp_extras(rackets: list[Racket], max_pages: int) -> list[Racket]:
+    """Rackets that Zona de Padel sells and Padel Nuestro does not."""
+    log("[3/5] Adding rackets only Zona de Padel sells")
+    listing = listing_zonadepadel(max_pages)
+    taken = {o.url for r in rackets for o in r.offers}
+    known = [(r.offers[0].url, r._query) for r in rackets]  # type: ignore[attr-defined]
+    ids = {r.id for r in rackets}
+    extras: list[Racket] = []
+    skip_words = ACCESSORY_WORDS | {"junior", "jr", "kids", "nino", "nina"}
+    for i, (url, name) in enumerate(listing):
+        if url in taken or set(tokens(name)) & skip_words:
+            continue
+        if candidates(name, known):
+            continue  # most likely a racket we already have, under a slightly different name
+        racket = parse_zdp_racket(url, fetch(url), 100_000 + i)
+        if racket is None or racket.id in ids:
+            continue
+        ids.add(racket.id)
+        extras.append(racket)
+    log(f"  -> {len(extras)} extra rackets from Zona de Padel")
+    return extras
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--limit", type=int, default=300, help="max rackets in the catalog")
+    parser.add_argument(
+        "--limit", type=int, default=0, help="max rackets to read (default 0: all of them)"
+    )
     parser.add_argument("--max-pages", type=int, default=40, help="max listing pages per source")
     parser.add_argument("--stores", default=",".join(SOURCES), help="comma separated store ids")
     parser.add_argument("--output", type=Path, default=OUTPUT)
@@ -431,23 +576,35 @@ def main() -> int:
         client.max_age = 0
 
     rackets = load_reference(args.limit, args.max_pages)
+    KNOWN_BRANDS.update({_key(r.brand): r.brand for r in rackets})
     stores = [s for s in args.stores.split(",") if s]
-    log(f"[2/4] Matching against {', '.join(stores)}")
+    log(f"[2/5] Matching against {', '.join(stores)}")
     with ThreadPoolExecutor(max_workers=len(stores) or 1) as pool:
         list(pool.map(lambda s: collect_offers(s, rackets, args.max_pages), stores))
 
-    log("[3/4] Sorting")
+    if "zonadepadel" in stores and not args.limit:
+        extras = load_zdp_extras(rackets, args.max_pages)
+        for store in stores:
+            if store != "zonadepadel":
+                collect_offers(store, extras, args.max_pages)
+        rackets += extras
+
+    before = len(rackets)
+    rackets = [r for r in rackets if any(o.in_stock for o in r.offers)]
+    log(f"  {before - len(rackets)} rackets dropped: sold out in every shop")
+
+    log("[4/5] Sorting")
     rackets.sort(key=lambda r: r._rank)  # type: ignore[attr-defined]
     for i, racket in enumerate(rackets):
         racket.popularity = round(1 - i / max(len(rackets) - 1, 1), 3)
-    log("[4/4] Writing catalog")
+    log("[5/5] Writing catalog")
     save_catalog(
         rackets,
         args.output,
         generated_at=TODAY,
         currency="EUR",
         sources=["padelnuestro", *stores],
-        note="Prices are a snapshot taken on generated_at; use --live-prices to refresh.",
+        note="Prices are a snapshot taken on generated_at; the app refreshes them live.",
     )
     with_offers = sum(len(r.offers) > 1 for r in rackets)
     total = sum(len(r.offers) for r in rackets)

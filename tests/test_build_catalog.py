@@ -133,3 +133,69 @@ def test_candidates_keep_near_ties_only():
     ]
     urls = [u for u, _, _ in build.candidates("Bullpadel Vertex 05", listing)]
     assert urls == ["u1", "u2"]
+
+
+def zdp_page(name="Pala Dunlop Galactica Pro 2025", brand="Dunlop Padel", stock="InStock", **info):
+    specs = {
+        "Forma": "Redonda",
+        "Nivel": "Avanzado",
+        "Juego": "Control",
+        "Peso": "360-375 gr.",
+        "Jugador": "Hombre",
+        "Núcleo": "Eva",
+        "Tacto": "Duro, Medio",
+        "Material Principal": "Carbono",
+        **info,
+    }
+    rows = "".join(
+        f'<span class="info"><span class="info-name">{k}: </span>'
+        f'<span class="info-value">{v}</span></span>'
+        for k, v in specs.items()
+    )
+    ld = (
+        '<script type="application/ld+json">{"@type":"Product",'
+        f'"name":"{name}","brand":{{"@type":"Brand","name":"{brand}"}},'
+        '"offers":{"@type":"Offer","price":"94.95",'
+        f'"availability":"https://schema.org/{stock}"}}}}</script>'
+    )
+    return ld + f'<section class="product-features">{rows}</section>'
+
+
+def test_parse_zdp_racket_maps_specs_and_brand(monkeypatch):
+    monkeypatch.setitem(build.KNOWN_BRANDS, "dunlop", "Dunlop")
+    racket = build.parse_zdp_racket("https://z/1", zdp_page(), 3)
+    assert (racket.brand, racket.model) == ("Dunlop", "Galactica Pro 2025")
+    assert racket.shape == Shape.ROUND
+    assert racket.play_style == PlayStyle.CONTROL
+    assert racket.balance == Balance.LOW  # round + control
+    assert racket.hardness == Hardness.MEDIUM  # "Duro, Medio" is a range
+    assert racket.levels == (Level.ADVANCED, Level.PRO)
+    assert (racket.core, racket.face, racket.weight) == ("EVA", "carbon", "360-375 g")
+    assert racket.offers[0].store == "zonadepadel" and racket.offers[0].price == 94.95
+
+
+def test_parse_zdp_racket_derives_balance_and_audience():
+    racket = build.parse_zdp_racket(
+        "https://z/2",
+        zdp_page(Forma="Diamante", Juego="Polivalente, Potencia", Tacto="Duro", Jugador="Mujer"),
+        0,
+    )
+    assert racket.balance == Balance.HIGH
+    assert racket.play_style == PlayStyle.ALL_ROUND
+    assert racket.hardness == Hardness.HARD
+    assert racket.audience == Audience.WOMEN
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"Jugador": "Niño"}, {"Forma": ""}, {"Tacto": ""}, {"Nivel": ""}, {"stock": "OutOfStock"}],
+)
+def test_parse_zdp_racket_rejects_kids_incomplete_or_sold_out(kwargs):
+    assert build.parse_zdp_racket("https://z/3", zdp_page(**kwargs), 0) is None
+
+
+def test_canonical_brand(monkeypatch):
+    monkeypatch.setitem(build.KNOWN_BRANDS, "head", "Head")
+    assert build.canonical_brand("Head Padel") == "Head"
+    assert build.canonical_brand("Nb") == "Enebe"
+    assert build.canonical_brand("Royal Padel") == "Royal Padel"  # the brand's real name

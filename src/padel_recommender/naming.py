@@ -75,9 +75,13 @@ def strip_accents(text: str) -> str:
 
 
 def pretty_model(model: str) -> str:
-    """``"VERTEX 04 25 MUJER NEGRO"`` -> ``"Vertex 04 25 Woman Black"``."""
+    """``"VERTEX 04 25 MUJER NEGRO"`` -> ``"Vertex 04 2025 Woman Black"``."""
     out = []
-    for raw in model.split():
+    words = model.split()
+    for i, raw in enumerate(words):
+        if i and re.fullmatch(r"2[3-9]", raw):  # season written as two digits
+            out.append(f"20{raw}")
+            continue
         low = strip_accents(raw).lower()
         if low in _TRANSLATIONS:
             out.append(_TRANSLATIONS[low])

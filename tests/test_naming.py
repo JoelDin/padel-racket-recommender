@@ -4,7 +4,8 @@ from padel_recommender.naming import family_key, match_score, pretty_model, toke
 
 
 def test_pretty_model_translates_spanish_words():
-    assert pretty_model("VERTEX 04 25 MUJER NEGRO") == "Vertex 04 25 Woman Black"
+    assert pretty_model("VERTEX 04 25 MUJER NEGRO") == "Vertex 04 2025 Woman Black"
+    assert pretty_model("HACK 03") == "Hack 03"
     assert pretty_model("GAME CTR GRIS OSCURO") == "Game CTR Grey Dark"
 
 

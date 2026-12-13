@@ -44,8 +44,11 @@ best**. For each racket you get:
   first, with stock status and a link to each product page. Shops that block automated price
   reading (Decathlon, Padel Market, Street Padel, Time2Padel and Padel Pro Shop) get a one-click
   search link for the racket instead.
-- **Live prices** on demand (`--live-prices`): re-reads the price from each shop's product page
-  before showing the results.
+- **Live prices**: every time you run it, the prices and stock of your recommendations are read
+  again from each shop (it takes a few seconds). If a racket turns out to be sold out, the next
+  best one takes its place.
+- **Works offline**: without a connection it shows the last prices it downloaded, or the
+  catalog prices if there are none, and tells you so.
 - **Racket photos in the terminal**, drawn with Unicode half blocks in true colour. Works in any
   modern terminal, with no extra tools.
 - **Scriptable**: answer the questions with flags and get JSON output (`--json`), handy for
@@ -97,7 +100,7 @@ Useful options:
 | --- | --- |
 | `-a KEY=VALUE`, `--answer` | Answer a question without being asked (repeatable). |
 | `--list-questions` | Show every question key and its valid values. |
-| `--live-prices` | Refresh the prices of the recommended rackets from each shop. |
+| `--offline` | Don't contact the shops: use the prices stored in the catalog. |
 | `-n N`, `--top N` | Number of rackets to recommend (default 3). |
 | `--no-images` | Do not draw the racket photos. |
 | `--json` | Print the result as JSON instead of the visual report. |
@@ -217,15 +220,28 @@ How prices are matched between shops:
 - Prices come from each product page's standard [schema.org](https://schema.org/Product) data,
   including stock status.
 
-Prices in the catalog are a **snapshot** (the date is shown under the results). Use
-`--live-prices` to refresh the prices of your recommendations from each shop before they are
-shown; if a shop can't be reached, the snapshot price is kept.
+### How prices stay up to date
+
+| Situation | Prices shown | "Checked" column |
+| --- | --- | --- |
+| Normal run (online) | Read from each shop right now | `live` |
+| A shop can't be reached | The last price downloaded from that shop | date and time of that download |
+| Never downloaded and offline | The price stored in the catalog | catalog date |
+| `--offline` | The price stored in the catalog | catalog date |
+
+A line under the results always says where the prices come from. Downloaded product pages are
+kept in your user cache folder (`~/.cache/padel-recommender` on Linux,
+`%LOCALAPPDATA%\padel-recommender` on Windows; override it with `PADEL_RECOMMENDER_CACHE`).
+
+The catalog itself (which rackets exist, their specs and the shops that sell them) is rebuilt
+with the script below.
 
 ## Updating the catalog
 
 ```bash
 pip install -e ".[dev]"
-python scripts/build_catalog.py            # ~200 rackets, takes a while because it is polite
+python scripts/build_catalog.py            # ~300 rackets, takes a while because it is polite
+python scripts/build_catalog.py --refresh  # download everything again, ignoring the cache
 python scripts/build_catalog.py --help     # options: --limit, --stores, --max-pages, --output
 ```
 
@@ -234,8 +250,10 @@ The builder:
 - identifies itself with an honest User-Agent that links to this repository,
 - respects each shop's `robots.txt` (including crawl delays) and never uses search pages,
 - waits between requests to the same shop and backs off on HTTP 429 / 5xx,
-- caches the pages it downloads in `scripts/.raw/` (git-ignored), so re-runs are fast and don't
-  hit the shops again.
+- asks for compressed pages, so each product page is ~8x smaller to download,
+- caches the pages it downloads in `scripts/.raw/` (git-ignored) for **12 hours**: a re-run within
+  that time resumes quickly, a later one downloads everything again (`--refresh` forces it). If a
+  page can't be downloaded, the last cached copy is used and the builder says so.
 
 To regenerate the README screenshot: `python scripts/make_screenshot.py -a level=advanced -a play_style=power`.
 

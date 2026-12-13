@@ -9,6 +9,7 @@ import sys
 from collections.abc import Sequence
 
 from rich import box
+from rich.columns import Columns
 from rich.console import Console, Group
 from rich.padding import Padding
 from rich.panel import Panel
@@ -120,7 +121,9 @@ def price_table(racket: Racket) -> Group:
 
     offers = racket.sorted_offers()
     cheapest = racket.best_price
-    links = Text(style="dim")
+    links = Table.grid(padding=(0, 1))
+    links.add_column(justify="right", style="dim", width=4)
+    links.add_column(style="dim", overflow="fold")
     for rank, offer in enumerate(offers, start=1):
         store = get_store(offer.store)
         name = Text(store.name, style=f"link {offer.url}")
@@ -133,21 +136,20 @@ def price_table(racket: Racket) -> Group:
         table.add_row(
             str(rank), name, Text(f"{offer.price:.2f} EUR", style=price_style), diff, stock, checked
         )
-        links.append(f"  {rank}. {offer.url}\n", style=f"dim link {offer.url}")
+        links.add_row(f"{rank}.", Text(offer.url, style=f"link {offer.url}"))
 
-    others = Text("  Also check: ", style="dim")
     sold_here = {o.store for o in offers}
     extra = [STORES[s] for s in LINK_ONLY_STORES if s not in sold_here]
-    for i, store in enumerate(extra):
-        if i:
-            others.append(" · ", style="dim")
-        others.append(
-            store.name.replace(" ", "\u00a0"),
-            style=f"underline link {store.search_link(racket.name)}",
-        )
-    links.rstrip()
     parts: list = [table, links]
     if extra:
+        names = [
+            Text(store.name, style=f"underline link {store.search_link(racket.name)}")
+            for store in extra
+        ]
+        others = Table.grid(padding=(0, 1))
+        others.add_column(style="dim", no_wrap=True)
+        others.add_column()
+        others.add_row("  Also check:", Columns(names, padding=(0, 2)))
         parts.append(others)
     return Group(*parts)
 
@@ -162,31 +164,29 @@ def bullets(items: Sequence[str], marker: str, marker_style: str, text_style: st
     return grid
 
 
-def specs_line(racket: Racket) -> Text:
-    levels = ", ".join(lv.value for lv in racket.levels)
+def specs_table(racket: Racket) -> Table:
+    """Key specs as a compact two-row table (labels above values)."""
     pairs = [
         ("Shape", racket.shape.value),
         ("Sweet spot", racket.sweet_spot),
         ("Balance", racket.balance.value),
         ("Feel", racket.hardness.value),
         ("Style", racket.play_style.value),
-        ("Level", levels),
+        ("Level", " / ".join(lv.value for lv in racket.levels)),
     ]
-    text = Text()
-    for i, (label, value) in enumerate(pairs):
-        if i:
-            text.append("  ·  ", style="dim")
-        # Non-breaking spaces keep each label next to its value when the line wraps.
-        text.append(f"{label}\u00a0", style="dim")
-        text.append(value.replace(" ", "\u00a0"), style="bold")
-    return text
+    table = Table.grid(padding=(0, 3))
+    for _ in pairs:
+        table.add_column(no_wrap=True)
+    table.add_row(*(Text(label, style="dim") for label, _ in pairs))
+    table.add_row(*(Text(value, style="bold") for _, value in pairs))
+    return table
 
 
 def recommendation_panel(
     rec: Recommendation, position: int, show_images: bool, width: int
 ) -> Panel:
     racket = rec.racket
-    body: list = [specs_line(racket), Text(""), Text(describe(racket))]
+    body: list = [specs_table(racket), Text(""), Text(describe(racket))]
 
     if rec.reasons:
         body += [Text(""), Text("Why it suits you", style=f"bold {ACCENT}")]

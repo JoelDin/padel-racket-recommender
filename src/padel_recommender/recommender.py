@@ -48,20 +48,20 @@ STYLE_TO_SWEET_SPOT = {
 }
 
 SHAPE_TEXT = {
-    Shape.ROUND: "round shape with a large, forgiving sweet spot",
-    Shape.TEARDROP: "teardrop shape that balances power and control",
-    Shape.HYBRID: "hybrid shape that blends control and power",
-    Shape.DIAMOND: "diamond shape that concentrates power in the upper part of the face",
+    Shape.ROUND: "a round shape and a large, forgiving sweet spot",
+    Shape.TEARDROP: "a teardrop shape that balances power and control",
+    Shape.HYBRID: "a hybrid shape that blends control and power",
+    Shape.DIAMOND: "a diamond shape that puts the sweet spot high for maximum power",
 }
 BALANCE_TEXT = {
-    Balance.LOW: "low (handle-side) balance, so it is light and quick in the hand",
-    Balance.MEDIUM: "medium balance that feels stable without tiring the arm",
-    Balance.HIGH: "head-heavy balance that adds weight behind every smash",
+    Balance.LOW: "Its low balance keeps it light and quick in the hand",
+    Balance.MEDIUM: "Its medium balance feels stable without tiring the arm",
+    Balance.HIGH: "Its head-heavy balance adds weight behind every smash",
 }
 HARDNESS_TEXT = {
-    Hardness.SOFT: "soft core that gives ball exit with little effort and spares the arm",
-    Hardness.MEDIUM: "medium-feel core that mixes touch and punch",
-    Hardness.HARD: "hard core that gives precision and maximum power on full swings",
+    Hardness.SOFT: "its soft feel gives easy ball exit and is kind to the arm",
+    Hardness.MEDIUM: "its medium feel mixes touch and punch",
+    Hardness.HARD: "its hard feel gives precision and power on full swings",
 }
 STYLE_TEXT = {
     PlayStyle.CONTROL: "control-oriented",
@@ -276,6 +276,10 @@ def recommend(
     return picks, notes
 
 
+def _article(word: str) -> str:
+    return "an" if word[:1].lower() in "aeiou" else "a"
+
+
 def describe(racket: Racket) -> str:
     """Short English description built from the racket's specs."""
     levels = sorted(racket.levels, key=lambda lv: lv.rank)
@@ -283,15 +287,18 @@ def describe(racket: Racket) -> str:
         level_text = LEVEL_TEXT[levels[0]]
     else:
         level_text = f"{LEVEL_TEXT[levels[0]]} to {LEVEL_TEXT[levels[-1]]}"
+    sentences = [
+        f"{STYLE_TEXT[racket.play_style].capitalize()} racket with {SHAPE_TEXT[racket.shape]}.",
+        f"{BALANCE_TEXT[racket.balance]}, and {HARDNESS_TEXT[racket.hardness]}.",
+    ]
     materials = []
     if racket.core:
-        materials.append(f"{racket.core} core")
+        materials.append(f"{_article(racket.core)} {racket.core} core")
     if racket.face:
         materials.append(f"{racket.face} faces")
-    mat = f" Made with a {' and '.join(materials)}." if materials else ""
-    audience = " Women's version." if racket.audience == Audience.WOMEN else ""
-    return (
-        f"{STYLE_TEXT[racket.play_style].capitalize()} racket with a {SHAPE_TEXT[racket.shape]}, "
-        f"{BALANCE_TEXT[racket.balance]} and a {HARDNESS_TEXT[racket.hardness]}.{mat} "
-        f"Aimed at {level_text}.{audience}"
-    )
+    if materials:
+        sentences.append(f"Built with {' and '.join(materials)}.")
+    sentences.append(f"Aimed at {level_text}.")
+    if racket.audience == Audience.WOMEN:
+        sentences.append("Women's version, usually a little lighter.")
+    return " ".join(sentences)

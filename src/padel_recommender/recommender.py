@@ -216,19 +216,33 @@ def _popularity_criterion(racket: Racket, _profile: UserProfile) -> _Criterion:
     return _Criterion(WEIGHTS["popularity"], racket.popularity, reason)
 
 
+_CRITERIA = {
+    "level": _level_criterion,
+    "style": _style_criterion,
+    "sweet_spot": _sweet_spot_criterion,
+    "hardness": _hardness_criterion,
+    "balance": _balance_criterion,
+    "arm": _arm_criterion,
+    "audience": _audience_criterion,
+    "brand": _brand_criterion,
+    "popularity": _popularity_criterion,
+}
+
+
+def _active_criteria(racket: Racket, profile: UserProfile) -> dict[str, _Criterion]:
+    found = {key: fn(racket, profile) for key, fn in _CRITERIA.items()}
+    return {key: c for key, c in found.items() if c is not None}
+
+
+def score_breakdown(racket: Racket, profile: UserProfile) -> dict[str, float]:
+    """Points (out of 100) the racket loses on each criterion that counts for this player."""
+    active = _active_criteria(racket, profile)
+    total_weight = sum(c.weight for c in active.values())
+    return {key: 100.0 * c.weight * (1 - c.score) / total_weight for key, c in active.items()}
+
+
 def score_racket(racket: Racket, profile: UserProfile) -> Recommendation:
-    criteria = [
-        _level_criterion(racket, profile),
-        _style_criterion(racket, profile),
-        _sweet_spot_criterion(racket, profile),
-        _hardness_criterion(racket, profile),
-        _balance_criterion(racket, profile),
-        _arm_criterion(racket, profile),
-        _audience_criterion(racket, profile),
-        _brand_criterion(racket, profile),
-        _popularity_criterion(racket, profile),
-    ]
-    active = [c for c in criteria if c is not None]
+    active = list(_active_criteria(racket, profile).values())
     total_weight = sum(c.weight for c in active)
     score = 100.0 * sum(c.weight * c.score for c in active) / total_weight
     ranked = sorted(active, key=lambda c: -c.weight)
@@ -250,6 +264,18 @@ def recommend(
     rackets: list[Racket], profile: UserProfile, top_n: int = 3
 ) -> tuple[list[Recommendation], list[str]]:
     """Return the ``top_n`` best rackets (one per model line) and global notes."""
+    scored, notes = rank_rackets(rackets, profile, top_n)
+    return _diverse_picks(scored, profile, top_n), notes
+
+
+def rank_rackets(
+    rackets: list[Racket], profile: UserProfile, top_n: int = 3
+) -> tuple[list[Recommendation], list[str]]:
+    """Every eligible racket scored and sorted, best first, and global notes.
+
+    The budget is relaxed (+25%, then removed) when fewer than ``top_n`` model
+    lines fit in it.
+    """
     notes: list[str] = []
 
     def enough(pool: list[Racket]) -> bool:
@@ -276,8 +302,7 @@ def recommend(
             rec.racket.best_price or 1e9,
         )
     )
-
-    return _diverse_picks(scored, profile, top_n), notes
+    return scored, notes
 
 
 def _diverse_picks(

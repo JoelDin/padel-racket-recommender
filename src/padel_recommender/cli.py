@@ -1,0 +1,378 @@
+"""Interactive terminal front-end."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Sequence
+
+from rich import box
+from rich.console import Console, Group
+from rich.padding import Padding
+from rich.panel import Panel
+from rich.prompt import Prompt
+from rich.rule import Rule
+from rich.table import Table
+from rich.text import Text
+
+from padel_recommender import __version__
+from padel_recommender.catalog import catalog_metadata, load_catalog, racket_to_dict
+from padel_recommender.models import Racket, Recommendation, UserProfile
+from padel_recommender.questionnaire import ANY, QUESTIONS, Question, build_profile
+from padel_recommender.recommender import describe, recommend
+from padel_recommender.stores import STORES, get_store
+
+ACCENT = "bright_green"
+MEDALS = ("1st", "2nd", "3rd")
+LINK_ONLY_STORES = ("decathlon",)  # shops without public price data: shown as search links
+
+
+# --------------------------------------------------------------------------- #
+# Questionnaire                                                               #
+# --------------------------------------------------------------------------- #
+def ask_question(console: Console, question: Question, index: int, total: int) -> str:
+    console.print()
+    console.print(Text(f"[{index}/{total}] ", style="dim") + Text(question.prompt, style="bold"))
+    if question.help:
+        console.print(Text(question.help, style="dim italic"))
+
+    if question.free_text:
+        return Prompt.ask(
+            Text("  Your answer", style=ACCENT),
+            default=question.default,
+            show_default=False,
+            console=console,
+        )
+
+    table = Table.grid(padding=(0, 2))
+    table.add_column(justify="right", style=ACCENT)
+    table.add_column(style="bold")
+    table.add_column(style="dim")
+    default_number = "1"
+    for number, option in enumerate(question.options, start=1):
+        table.add_row(f"{number})", option.label, option.hint)
+        if option.key == question.default:
+            default_number = str(number)
+    console.print(Padding(table, (0, 0, 0, 2)))
+    choices = [str(n) for n in range(1, len(question.options) + 1)]
+    answer = Prompt.ask(
+        Text("  Choose", style=ACCENT), choices=choices, default=default_number, console=console
+    )
+    return question.options[int(answer) - 1].key
+
+
+def run_questionnaire(console: Console, brands: Sequence[str]) -> dict[str, str]:
+    answers: dict[str, str] = {}
+    for i, question in enumerate(QUESTIONS, start=1):
+        if question.id == "brands" and brands:
+            console.print()
+            console.print(
+                Text("  Brands in the catalog: ", style="dim")
+                + Text(", ".join(brands), style="dim italic")
+            )
+        answers[question.id] = ask_question(console, question, i, len(QUESTIONS))
+    return answers
+
+
+def profile_summary(answers: dict[str, str]) -> Text:
+    parts = []
+    for q in QUESTIONS:
+        value = answers.get(q.id, q.default)
+        if q.free_text:
+            if value.strip():
+                parts.append(f"brands: {value.strip()}")
+            continue
+        option = q.option(value)
+        if option is None or option.key == ANY:
+            continue
+        parts.append(f"{q.id.replace('_', ' ')}: {option.label.lower()}")
+    return Text(" · ".join(parts), style="dim")
+
+
+# --------------------------------------------------------------------------- #
+# Results                                                                      #
+# --------------------------------------------------------------------------- #
+def price_table(racket: Racket) -> Table:
+    table = Table(box=box.SIMPLE_HEAD, show_edge=False, pad_edge=False, expand=False)
+    table.add_column("#", justify="right", style="dim")
+    table.add_column("Shop", style="bold")
+    table.add_column("Price", justify="right")
+    table.add_column("vs. cheapest", justify="right", style="dim")
+    table.add_column("Stock")
+    table.add_column("Checked", style="dim")
+
+    offers = racket.sorted_offers()
+    cheapest = racket.best_price
+    for rank, offer in enumerate(offers, start=1):
+        store = get_store(offer.store)
+        name = Text(store.name, style=f"link {offer.url}")
+        price_style = f"bold {ACCENT}" if rank == 1 and offer.in_stock else ""
+        diff = (
+            "" if cheapest is None or offer.price == cheapest else f"+{offer.price - cheapest:.2f}"
+        )
+        stock = Text("in stock", style="green") if offer.in_stock else Text("sold out", style="red")
+        checked = "live" if offer.live else offer.checked_at
+        table.add_row(
+            str(rank), name, Text(f"{offer.price:.2f} EUR", style=price_style), diff, stock, checked
+        )
+    for store_id in LINK_ONLY_STORES:
+        if store_id in {o.store for o in offers}:
+            continue
+        store = STORES[store_id]
+        table.add_row(
+            "",
+            Text(store.name, style=f"link {store.search_link(racket.name)}"),
+            Text("check site", style="dim"),
+            "",
+            "",
+            "",
+        )
+    return table
+
+
+def specs_line(racket: Racket) -> Text:
+    levels = ", ".join(lv.value for lv in racket.levels)
+    pairs = [
+        ("Shape", racket.shape.value),
+        ("Sweet spot", racket.sweet_spot),
+        ("Balance", racket.balance.value),
+        ("Feel", racket.hardness.value),
+        ("Style", racket.play_style.value),
+        ("Level", levels),
+    ]
+    text = Text()
+    for i, (label, value) in enumerate(pairs):
+        if i:
+            text.append("  ·  ", style="dim")
+        text.append(f"{label} ", style="dim")
+        text.append(value, style="bold")
+    return text
+
+
+def recommendation_panel(
+    rec: Recommendation, position: int, show_images: bool, width: int
+) -> Panel:
+    racket = rec.racket
+    body: list = [specs_line(racket), Text(""), Text(describe(racket))]
+
+    if rec.reasons:
+        body += [Text(""), Text("Why it suits you", style=f"bold {ACCENT}")]
+        body += [Text("  • ") + Text(reason) for reason in rec.reasons]
+    if rec.warnings:
+        body += [Text("")]
+        body += [Text("  ! ", style="yellow bold") + Text(w, style="yellow") for w in rec.warnings]
+    body += [
+        Text(""),
+        Text("Where to buy it (cheapest first)", style=f"bold {ACCENT}"),
+        price_table(racket),
+    ]
+    info = Group(*body)
+
+    content = info
+    if show_images:
+        from padel_recommender.images import racket_picture
+
+        picture = racket_picture(racket.image_url) if racket.image_url else None
+        if picture is not None:
+            if width >= 100:
+                grid = Table.grid(padding=(0, 3))
+                grid.add_column(width=30, vertical="middle")
+                grid.add_column(ratio=1)
+                grid.add_row(picture, info)
+                content = grid
+            else:
+                content = Group(picture, Text(""), info)
+
+    best = racket.best_price
+    price = f"  ·  from {best:.2f} EUR" if best is not None else ""
+    title = Text.assemble(
+        (
+            f" {MEDALS[position] if position < 3 else f'#{position + 1}'} ",
+            "bold black on " + ACCENT,
+        ),
+        (f"  {racket.name}  ", "bold"),
+    )
+    subtitle = Text(f"match {rec.score:.0f}%{price}", style="bold")
+    return Panel(
+        content,
+        title=title,
+        title_align="left",
+        subtitle=subtitle,
+        subtitle_align="right",
+        border_style=ACCENT,
+        padding=(1, 2),
+    )
+
+
+def show_results(
+    console: Console,
+    recs: list[Recommendation],
+    notes: list[str],
+    show_images: bool,
+    meta: dict,
+    live: bool,
+) -> None:
+    console.print()
+    console.print(Rule(Text("Your top rackets", style=f"bold {ACCENT}")))
+    for note in notes:
+        console.print(Text(f"  ! {note}", style="yellow"))
+    if not recs:
+        console.print(Text("No racket in the catalog matches those answers.", style="red"))
+        return
+    for i, rec in enumerate(recs):
+        console.print()
+        console.print(recommendation_panel(rec, i, show_images, console.width))
+    console.print()
+    if live:
+        source = "Prices refreshed live from each shop just now."
+    else:
+        source = (
+            f"Prices are a snapshot from {meta.get('generated_at', 'the catalog build')}. "
+            "Run with --live-prices to refresh them."
+        )
+    console.print(Text(source + " Shop names are clickable links in most terminals.", style="dim"))
+
+
+# --------------------------------------------------------------------------- #
+# Entry point                                                                  #
+# --------------------------------------------------------------------------- #
+def parse_answers(pairs: Sequence[str]) -> dict[str, str]:
+    answers: dict[str, str] = {}
+    for pair in pairs:
+        if "=" not in pair:
+            raise SystemExit(f"--answer expects key=value, got {pair!r}")
+        key, value = pair.split("=", 1)
+        answers[key.strip()] = value.strip()
+    return answers
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="padel-recommender",
+        description="Answer a few questions and get the 3 padel rackets that suit you best, "
+        "with prices compared across Spanish shops.",
+    )
+    parser.add_argument(
+        "-a",
+        "--answer",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="answer a question non-interactively, e.g. -a level=advanced "
+        "(see --list-questions); unanswered questions use their default",
+    )
+    parser.add_argument(
+        "--list-questions",
+        action="store_true",
+        help="print every question id and its valid values, then exit",
+    )
+    parser.add_argument(
+        "--live-prices",
+        action="store_true",
+        help="refresh the prices of the recommended rackets from each shop",
+    )
+    parser.add_argument("--no-images", action="store_true", help="do not draw racket photos")
+    parser.add_argument("-n", "--top", type=int, default=3, help="number of rackets (default 3)")
+    parser.add_argument("--json", action="store_true", help="print the result as JSON")
+    parser.add_argument("--catalog", help="path to an alternative rackets.json")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    return parser
+
+
+def list_questions(console: Console) -> None:
+    table = Table(box=box.SIMPLE_HEAD)
+    table.add_column("key", style=ACCENT)
+    table.add_column("question")
+    table.add_column("values")
+    table.add_column("default", style="dim")
+    for q in QUESTIONS:
+        values = (
+            "free text, comma separated" if q.free_text else ", ".join(o.key for o in q.options)
+        )
+        table.add_row(q.id, q.prompt, values, q.default or "-")
+    console.print(table)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    console = Console(highlight=False)
+    if args.list_questions:
+        list_questions(console)
+        return 0
+    if args.top < 1:
+        console.print("[red]--top must be at least 1[/red]")
+        return 2
+
+    rackets = load_catalog(args.catalog)
+    meta = catalog_metadata(args.catalog)
+    interactive = not args.answer and not args.json and sys.stdin.isatty()
+
+    try:
+        if interactive:
+            console.print(
+                Panel(
+                    Text.assemble(
+                        ("Padel Racket Recommender\n", f"bold {ACCENT}"),
+                        ("Answer a few questions and get the rackets that suit your game, ", ""),
+                        ("with prices from Spanish shops.\n", ""),
+                        (
+                            f"{len(rackets)} rackets in the catalog · prices from "
+                            f"{meta.get('generated_at', '?')} · Ctrl+C to quit",
+                            "dim",
+                        ),
+                    ),
+                    border_style=ACCENT,
+                    padding=(1, 2),
+                )
+            )
+            brands = sorted({r.brand for r in rackets})
+            answers = run_questionnaire(console, brands)
+        else:
+            answers = parse_answers(args.answer)
+        profile: UserProfile = build_profile(answers)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        return 2
+    except (KeyboardInterrupt, EOFError):
+        console.print("\n[dim]Bye![/dim]")
+        return 130
+
+    recs, notes = recommend(rackets, profile, top_n=args.top)
+
+    if args.live_prices and recs:
+        from padel_recommender.prices.live import refresh_rackets
+
+        with console.status("Refreshing prices from the shops...", spinner="dots"):
+            refresh_rackets([r.racket for r in recs])
+
+    if args.json:
+        payload = {
+            "profile": {
+                k: (v.value if hasattr(v, "value") else v) for k, v in profile.__dict__.items()
+            },
+            "notes": notes,
+            "recommendations": [
+                {
+                    "rank": i + 1,
+                    "score": rec.score,
+                    "reasons": rec.reasons,
+                    "warnings": rec.warnings,
+                    "description": describe(rec.racket),
+                    "racket": racket_to_dict(rec.racket),
+                }
+                for i, rec in enumerate(recs)
+            ],
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    if interactive:
+        console.print()
+        console.print(profile_summary(answers))
+    show_results(console, recs, notes, not args.no_images, meta, args.live_prices)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

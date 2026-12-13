@@ -334,7 +334,7 @@ ruff check . && ruff format --check .      # lint
 
 ## Roadmap
 
-- [ ] Graphical interface (desktop or web) on top of the same core.
+- [x] Graphical interface: [padel-racket-recommender-gui](https://github.com/JoelDin/padel-racket-recommender-gui), a web app for phones, tablets and computers built on this package.
 - [ ] More shops and weight data.
 - [ ] Price history and alerts when a recommended racket drops in price.
 - [ ] Spanish translation of the interface.

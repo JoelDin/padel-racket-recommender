@@ -21,6 +21,7 @@ from rich.text import Text
 from padel_recommender import __version__
 from padel_recommender.catalog import catalog_metadata, load_catalog, racket_to_dict
 from padel_recommender.models import Racket, Recommendation, UserProfile
+from padel_recommender.prices.live import RefreshReport, recommend_with_live_prices
 from padel_recommender.questionnaire import ANY, QUESTIONS, Question, build_profile
 from padel_recommender.recommender import describe, recommend
 from padel_recommender.stores import LINK_ONLY_STORES, STORES, get_store
@@ -256,8 +257,7 @@ def show_results(
     recs: list[Recommendation],
     notes: list[str],
     show_images: bool,
-    meta: dict,
-    live: bool,
+    source_note: str,
 ) -> None:
     console.print()
     console.print(Rule(Text("Your top rackets", style=f"bold {ACCENT}")))
@@ -270,14 +270,29 @@ def show_results(
         console.print()
         console.print(recommendation_panel(rec, i, show_images, console.width))
     console.print()
-    if live:
-        source = "Prices refreshed live from each shop just now."
-    else:
-        source = (
-            f"Prices are a snapshot from {meta.get('generated_at', 'the catalog build')}. "
-            "Run with --live-prices to refresh them."
+    console.print(
+        Text(source_note + " Shop names are clickable links in most terminals.", style="dim")
+    )
+
+
+def price_source_note(report: RefreshReport | None, meta: dict) -> str:
+    """One line telling where the prices on screen come from."""
+    snapshot = f"the catalog snapshot from {meta.get('generated_at', 'its last build')}"
+    if report is None:
+        return f"Offline mode: prices from {snapshot}."
+    if report.total == 0 or report.live == report.total:
+        return "Prices checked live in each shop just now."
+    if report.live:
+        return (
+            "Some shops could not be reached: for them the last downloaded price is shown "
+            "(see the Checked column)."
         )
-    console.print(Text(source + " Shop names are clickable links in most terminals.", style="dim"))
+    if report.cached:
+        return (
+            "Could not reach the shops (no connection?): showing the last downloaded prices "
+            "(see the Checked column)."
+        )
+    return f"Could not reach the shops (no connection?): showing prices from {snapshot}."
 
 
 # --------------------------------------------------------------------------- #
@@ -314,10 +329,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="print every question id and its valid values, then exit",
     )
     parser.add_argument(
-        "--live-prices",
+        "--offline",
         action="store_true",
-        help="refresh the prices of the recommended rackets from each shop",
+        help="don't contact the shops: use the prices stored in the catalog",
     )
+    # Prices are live by default now; kept so old commands keep working.
+    parser.add_argument("--live-prices", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--no-images", action="store_true", help="do not draw racket photos")
     parser.add_argument("-n", "--top", type=int, default=3, help="number of rackets (default 3)")
     parser.add_argument("--json", action="store_true", help="print the result as JSON")
@@ -386,15 +403,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     known, unknown = resolve_brands(profile.brands, [r.brand for r in rackets])
     profile.brands = known
-    recs, notes = recommend(rackets, profile, top_n=args.top)
+    report: RefreshReport | None = None
+    if args.offline:
+        recs, notes = recommend(rackets, profile, top_n=args.top)
+    else:
+        with console.status("Checking today's prices in the shops...", spinner="dots"):
+            recs, notes, report = recommend_with_live_prices(rackets, profile, top_n=args.top)
     if unknown:
         notes.insert(0, f"Unknown brand(s) ignored: {', '.join(unknown)}.")
-
-    if args.live_prices and recs:
-        from padel_recommender.prices.live import refresh_rackets
-
-        with console.status("Refreshing prices from the shops...", spinner="dots"):
-            refresh_rackets([r.racket for r in recs])
 
     if args.json:
         payload = {
@@ -402,6 +418,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 k: (v.value if hasattr(v, "value") else v) for k, v in profile.__dict__.items()
             },
             "notes": notes,
+            "prices": price_source_note(report, meta),
             "recommendations": [
                 {
                     "rank": i + 1,
@@ -420,7 +437,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if interactive:
         console.print()
         console.print(profile_summary(answers))
-    show_results(console, recs, notes, not args.no_images, meta, args.live_prices)
+    show_results(console, recs, notes, not args.no_images, price_source_note(report, meta))
     return 0
 
 

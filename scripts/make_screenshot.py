@@ -35,7 +35,8 @@ def main() -> int:
     console = Console(record=True, width=args.width, force_terminal=True, color_system="truecolor")
     recs, notes = recommend(load_catalog(), build_profile(answers), top_n=args.top)
     console.print(cli.profile_summary(answers))
-    cli.show_results(console, recs, notes, True, catalog_metadata(), live=False)
+    note = f"Prices from the catalog snapshot of {catalog_metadata().get('generated_at')}."
+    cli.show_results(console, recs, notes, True, note)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     console.save_svg(str(args.output), title="padel-recommender")
     print(f"Saved {args.output}", file=sys.stderr)

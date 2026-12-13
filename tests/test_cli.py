@@ -4,6 +4,22 @@ import pytest
 
 from padel_recommender.catalog import load_catalog, save_catalog
 from padel_recommender.cli import main, resolve_brands
+from padel_recommender.http import FetchError
+from padel_recommender.prices import live
+
+
+class OfflineClient:
+    def fetch(self, url, use_cache=True):
+        raise FetchError("no connection")
+
+    def cached(self, url):
+        return None
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """CLI tests never contact the shops: every download fails as if offline."""
+    monkeypatch.setattr(live, "default_client", lambda: OfflineClient())
 
 
 @pytest.fixture
@@ -54,3 +70,18 @@ def test_resolve_brands_tolerates_typos():
     known, unknown = resolve_brands(("bulpadel", "NOX", "acme"), ["Bullpadel", "Nox", "Head"])
     assert known == ("bullpadel", "nox")
     assert unknown == ["acme"]
+
+
+def test_offline_fallback_and_offline_flag_notes(catalog_file, capsys):
+    main(["--catalog", str(catalog_file), "--no-images", "-a", "level=beginner"])
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Could not reach the shops" in out and "2026-01-01" in out
+
+    main(["--catalog", str(catalog_file), "--no-images", "--offline", "-a", "level=beginner"])
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Offline mode" in out
+
+
+def test_json_reports_price_source(catalog_file, capsys):
+    main(["--catalog", str(catalog_file), "--json", "--offline"])
+    assert json.loads(capsys.readouterr().out)["prices"].startswith("Offline mode")

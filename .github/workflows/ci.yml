@@ -25,4 +25,4 @@ jobs:
       - name: Test
         run: pytest
       - name: Smoke test the CLI
-        run: padel-recommender -a level=beginner -a play_style=control --no-images
+        run: padel-recommender -a level=beginner -a play_style=control --no-images --offline

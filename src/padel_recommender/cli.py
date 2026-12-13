@@ -20,9 +20,13 @@ from rich.text import Text
 
 from padel_recommender import __version__
 from padel_recommender.catalog import catalog_metadata, load_catalog, racket_to_dict
-from padel_recommender.explain import Explanation, explain
+from padel_recommender.explain import Explanation, explain, find_rackets
 from padel_recommender.models import Racket, Recommendation, UserProfile
-from padel_recommender.prices.live import RefreshReport, recommend_with_live_prices
+from padel_recommender.prices.live import (
+    RefreshReport,
+    recommend_with_live_prices,
+    refresh_rackets,
+)
 from padel_recommender.questionnaire import ANY, QUESTIONS, Question, build_profile
 from padel_recommender.recommender import describe, recommend
 from padel_recommender.stores import LINK_ONLY_STORES, STORES, get_store
@@ -471,6 +475,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         recs, notes = recommend(rackets, profile, top_n=args.top)
     else:
         with console.status("Checking today's prices in the shops...", spinner="dots"):
+            if args.why:  # the racket asked about gets today's price and stock too
+                refresh_rackets(find_rackets(rackets, args.why)[:1])
             recs, notes, report = recommend_with_live_prices(rackets, profile, top_n=args.top)
     if unknown:
         notes.insert(0, f"Unknown brand(s) ignored: {', '.join(unknown)}.")

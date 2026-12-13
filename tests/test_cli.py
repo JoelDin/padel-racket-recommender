@@ -1,0 +1,50 @@
+import json
+
+import pytest
+
+from padel_recommender.catalog import load_catalog, save_catalog
+from padel_recommender.cli import main
+
+
+@pytest.fixture
+def catalog_file(tmp_path, catalog):
+    path = tmp_path / "rackets.json"
+    save_catalog(catalog, path, generated_at="2026-01-01")
+    return path
+
+
+def test_catalog_round_trip(catalog_file, catalog):
+    loaded = load_catalog(catalog_file)
+    assert [r.id for r in loaded] == [r.id for r in catalog]
+    assert loaded[0].offers[0].price == min(o.price for o in catalog[0].offers)
+
+
+def test_json_output(catalog_file, capsys):
+    code = main(["--catalog", str(catalog_file), "--json",
+                 "-a", "level=beginner", "-a", "play_style=control"])  # fmt: skip
+    assert code == 0
+    payload = json.loads(capsys.readouterr().out)
+    recs = payload["recommendations"]
+    assert [r["rank"] for r in recs] == [1, 2, 3]
+    assert recs[0]["racket"]["id"] == "soft-round"
+    prices = [o["price"] for o in recs[0]["racket"]["offers"]]
+    assert prices == sorted(prices)
+
+
+def test_text_output_without_images(catalog_file, capsys):
+    code = main(["--catalog", str(catalog_file), "--no-images",
+                 "-a", "level=advanced", "-a", "play_style=power"])  # fmt: skip
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "Power Hard" in out
+    assert "Where to buy it" in out
+    assert "Decathlon" in out
+
+
+def test_invalid_answer_returns_error(catalog_file, capsys):
+    assert main(["--catalog", str(catalog_file), "-a", "level=wizard"]) == 2
+
+
+def test_list_questions(capsys):
+    assert main(["--list-questions"]) == 0
+    assert "play_style" in capsys.readouterr().out

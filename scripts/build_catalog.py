@@ -535,6 +535,26 @@ def collect_offers(store: str, rackets: list[Racket], max_pages: int) -> int:
     return added
 
 
+def _name_without_year(racket: Racket) -> tuple[str, bool]:
+    toks = tokens(f"{racket.brand} {racket.model}".replace("+", " plus "))
+    years = _years(set(toks))
+    return " ".join(t for t in toks if t not in years), bool(years)
+
+
+def _same_as_known(racket: Racket, known: list[Racket]) -> bool:
+    """True if a known racket has the same name except for a year only one of them states.
+
+    Padel Nuestro often leaves the season out of the name ("Bullpadel Vertex 04"),
+    while Zona de Padel writes it ("Bullpadel Vertex 04 2025").
+    """
+    name, has_year = _name_without_year(racket)
+    for other in known:
+        other_name, other_has_year = _name_without_year(other)
+        if name == other_name and not (has_year and other_has_year):
+            return True
+    return False
+
+
 def load_zdp_extras(rackets: list[Racket], max_pages: int) -> list[Racket]:
     """Rackets that Zona de Padel sells and Padel Nuestro does not."""
     log("[3/5] Adding rackets only Zona de Padel sells")
@@ -550,7 +570,7 @@ def load_zdp_extras(rackets: list[Racket], max_pages: int) -> list[Racket]:
         if candidates(name, known):
             continue  # most likely a racket we already have, under a slightly different name
         racket = parse_zdp_racket(url, fetch(url), 100_000 + i)
-        if racket is None or racket.id in ids:
+        if racket is None or racket.id in ids or _same_as_known(racket, rackets):
             continue
         ids.add(racket.id)
         extras.append(racket)

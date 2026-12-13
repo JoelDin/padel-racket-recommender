@@ -199,3 +199,19 @@ def test_canonical_brand(monkeypatch):
     assert build.canonical_brand("Head Padel") == "Head"
     assert build.canonical_brand("Nb") == "Enebe"
     assert build.canonical_brand("Royal Padel") == "Royal Padel"  # the brand's real name
+
+
+def test_same_as_known_ignores_a_year_only_one_name_states():
+    from conftest import make_racket
+
+    def racket(model):
+        r = make_racket("x", Shape.DIAMOND, Balance.HIGH, Hardness.HARD, (Level.PRO,),
+                        PlayStyle.POWER, brand="Bullpadel")  # fmt: skip
+        r.model = model
+        return r
+
+    known = [racket("Vertex 04"), racket("Curva Soft 2026"), racket("Metheora+")]
+    assert build._same_as_known(racket("Vertex 04 2025"), known)
+    assert build._same_as_known(racket("Metheora + 2027"), known)
+    assert not build._same_as_known(racket("Curva Soft 2027"), known)  # another season
+    assert not build._same_as_known(racket("Vertex 05 2025"), known)

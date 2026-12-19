@@ -36,7 +36,9 @@ computers: [padel-racket-recommender-gui](https://github.com/JoelDin/padel-racke
 ## Features
 
 - **Interactive questionnaire** with sensible defaults: press Enter to accept the default for
-  any question.
+  any question. Answer with the option's number or just type it: `s`, `sí`, `y` or `n` for
+  yes/no questions, option names in English or Spanish (`hard`, `duro`, `avanzado`), the start
+  of a name (`adv`) or any budget in euros (`150€`).
 - **Transparent scoring**: every recommendation comes with a match percentage, the reasons it
   fits you and warnings when something might not suit you (for example a hard racket if you
   have elbow pain).
@@ -93,10 +95,26 @@ Interactive mode (default):
 padel-recommender
 ```
 
-Non-interactive mode. Answer only what you care about; the rest uses the defaults:
+Each question accepts several kinds of answer:
+
+| You type | Example | Means |
+| --- | --- | --- |
+| The option's number | `2` | The second option. |
+| Yes / no, in English or Spanish | `s`, `sí`, `y`, `yes`, `n`, `no` | Yes or No. |
+| The option's name, in English or Spanish | `hard`, `duro`, `avanzado`, `cabeza` | That option. |
+| The start of a name | `adv`, `dur`, `att` | The only option that starts like that. |
+| "No preference" | `any`, `me da igual`, `indiferente` | No preference. |
+| A budget in euros | `150`, `150€`, `hasta 150 euros` | Up to 150 EUR (any amount, not only the listed ones). |
+| Nothing (Enter) | | The default answer. |
+
+If an answer is unclear (`a` could be *All-round* or *Attacking*) it tells you and asks again.
+
+Non-interactive mode. Answer only what you care about; the rest uses the defaults. Values
+can be typed the same ways:
 
 ```bash
 padel-recommender -a level=advanced -a play_style=power -a hardness=hard -a budget=220
+padel-recommender -a level=avanzado -a arm_issues=sí -a budget=150
 ```
 
 Useful options:

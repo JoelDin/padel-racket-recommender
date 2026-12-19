@@ -262,7 +262,7 @@ def _words(option: Option) -> tuple[list[str], list[str], tuple[str, ...]]:
 
 
 def _amount(text: str) -> float | None:
-    match = re.fullmatch(r"\D*?(\d+(?:[.,]\d+)?)\s*(?:€|e|eur|euro|euros)?\.?\s*", text.strip())
+    match = re.fullmatch(r"[^\d-]*?(\d+(?:[.,]\d+)?)\s*(?:€|e|eur|euro|euros)?\.?\s*", text.strip())
     return float(match.group(1).replace(",", ".")) if match else None
 
 

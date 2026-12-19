@@ -99,3 +99,30 @@ def test_why_explains_a_racket(catalog_file, capsys):
     main(["--catalog", str(catalog_file), "--json", "--offline", "--why", "power hard"])
     why = json.loads(capsys.readouterr().out)["why"]
     assert why["racket"] and why["change_answers"]["play_style"] == "power"
+
+
+def test_interactive_question_accepts_words_and_asks_again(monkeypatch):
+    """Issue #1: yes/no questions can be answered with "s", "sí", "n"..."""
+    from rich.console import Console
+
+    from padel_recommender import cli
+    from padel_recommender.questionnaire import QUESTIONS_BY_ID
+
+    typed = iter(["quizás", "sí"])
+    monkeypatch.setattr(cli.Prompt, "ask", lambda *args, **kwargs: next(typed))
+    console = Console(record=True, width=100)
+    answer = cli.ask_question(console, QUESTIONS_BY_ID["arm_issues"], 6, 9)
+    assert answer == "yes"
+    output = console.export_text()
+    assert "yes/no (sí/no)" in output
+    assert "Invalid answer 'quizás'" in output
+
+
+def test_answers_flag_understands_spanish(catalog_file, capsys):
+    args = ["--catalog", str(catalog_file), "--offline", "--json"]
+    args += ["-a", "level=avanzado", "-a", "arm_issues=sí", "-a", "budget=150€"]
+    assert main(args) == 0
+    profile = json.loads(capsys.readouterr().out)["profile"]
+    assert profile["level"] == "advanced"
+    assert profile["arm_issues"] is True
+    assert profile["budget"] == 150.0

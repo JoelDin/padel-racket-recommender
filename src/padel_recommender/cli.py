@@ -27,7 +27,16 @@ from padel_recommender.prices.live import (
     recommend_with_live_prices,
     refresh_rackets,
 )
-from padel_recommender.questionnaire import ANY, QUESTIONS, Question, build_profile
+from padel_recommender.questionnaire import (
+    ANY,
+    QUESTIONS,
+    QUESTIONS_BY_ID,
+    Question,
+    answer_hint,
+    answer_label,
+    build_profile,
+    resolve_answer,
+)
 from padel_recommender.recommender import describe, recommend
 from padel_recommender.stores import LINK_ONLY_STORES, STORES, get_store
 
@@ -58,26 +67,20 @@ def ask_question(console: Console, question: Question, index: int, total: int) -
     table.add_column(style="bold")
     table.add_column(style="dim")
     table.add_column(style="dim italic")
-    default_number, default_label = "1", question.options[0].label
     for number, option in enumerate(question.options, start=1):
         is_default = option.key == question.default
-        if is_default:
-            default_number, default_label = str(number), option.label
         table.add_row(f"{number})", option.label, option.hint, "← default" if is_default else "")
     console.print(Padding(table, (0, 0, 0, 2)))
-    choices = [str(n) for n in range(1, len(question.options) + 1)]
+    default_label = answer_label(question, question.default)
     prompt = Text("  Choose ", style=ACCENT) + Text(
-        f"1-{len(choices)}, Enter = {default_label}", style="dim"
+        f"{answer_hint(question)}, Enter = {default_label}", style="dim"
     )
-    answer = Prompt.ask(
-        prompt,
-        choices=choices,
-        default=default_number,
-        show_choices=False,
-        show_default=False,
-        console=console,
-    )
-    return question.options[int(answer) - 1].key
+    while True:
+        typed = Prompt.ask(prompt, default="", show_default=False, console=console)
+        try:
+            return resolve_answer(question, typed)
+        except ValueError as exc:
+            console.print(Text(f"  {exc}", style="red"))
 
 
 def run_questionnaire(console: Console, brands: Sequence[str]) -> dict[str, str]:
@@ -110,15 +113,17 @@ def resolve_brands(wanted: Sequence[str], catalog_brands: Sequence[str]) -> tupl
 def profile_summary(answers: dict[str, str]) -> Text:
     parts = []
     for q in QUESTIONS:
-        value = answers.get(q.id, q.default)
+        try:
+            value = resolve_answer(q, answers.get(q.id, q.default))
+        except ValueError:
+            continue
         if q.free_text:
             if value.strip():
                 parts.append(f"brands: {value.strip()}")
             continue
-        option = q.option(value)
-        if option is None or option.key == ANY:
+        if value == ANY:
             continue
-        parts.append(f"{q.id.replace('_', ' ')}: {option.label.lower()}")
+        parts.append(f"{q.id.replace('_', ' ')}: {answer_label(q, value).lower()}")
     return Text(" · ".join(parts), style="dim")
 
 
@@ -281,9 +286,7 @@ def show_results(
 
 
 def _answer_label(question_id: str, value: str) -> str:
-    question = next(q for q in QUESTIONS if q.id == question_id)
-    option = question.option(value)
-    return option.label if option else value
+    return answer_label(QUESTIONS_BY_ID[question_id], value)
 
 
 def why_panel(exp: Explanation | None, query: str, catalog_size: int) -> Panel:
@@ -382,7 +385,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="KEY=VALUE",
-        help="answer a question non-interactively, e.g. -a level=advanced "
+        help="answer a question non-interactively, e.g. -a level=advanced or -a arm_issues=sí "
         "(see --list-questions); unanswered questions use their default",
     )
     parser.add_argument(
@@ -422,6 +425,14 @@ def list_questions(console: Console) -> None:
         )
         table.add_row(q.id, q.prompt, values, q.default or "-")
     console.print(table)
+    console.print(
+        Text(
+            "Answers can also be typed as the option's number, its name in English or Spanish "
+            '("hard", "duro"), yes/no words ("y", "sí", "n"), the start of a name ("adv") '
+            "or, for the budget, any amount in euros (-a budget=150).",
+            style="dim",
+        )
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:

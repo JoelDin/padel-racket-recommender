@@ -65,7 +65,29 @@ computers: [padel-racket-recommender-gui](https://github.com/JoelDin/padel-racke
 
 ## Quick start
 
-Requires **Python 3.10+**.
+Requires **Python 3.10+**. With [pipx](https://pipx.pypa.io), the same two lines work on Windows, macOS and Linux:
+
+```bash
+pipx install https://github.com/JoelDin/padel-racket-recommender/archive/refs/heads/main.zip
+padel-recommender
+```
+
+<details>
+<summary><b>I don't have pipx yet</b></summary>
+
+| System | Commands |
+|---|---|
+| Windows | Install [Python](https://www.python.org/downloads/), then `py -m pip install --user pipx` and `py -m pipx ensurepath`, and open a new terminal |
+| macOS | `brew install pipx` and `pipx ensurepath`, and open a new terminal |
+| Fedora | `sudo dnf install pipx` |
+| Debian, Ubuntu | `sudo apt install pipx` and `pipx ensurepath`, and open a new terminal |
+
+</details>
+
+To update the app and its racket catalog, `pipx upgrade padel-recommender`. To remove it,
+`pipx uninstall padel-recommender`.
+
+Or run it from a clone, for example to change the code:
 
 ```bash
 git clone https://github.com/JoelDin/padel-racket-recommender.git

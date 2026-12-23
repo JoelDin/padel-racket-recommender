@@ -1,3 +1,8 @@
 """Padel Racket Recommender: find the right padel racket for your game."""
 
-__version__ = "0.1.0"
+from importlib.metadata import PackageNotFoundError, version
+
+try:
+    __version__ = version("padel-recommender")
+except PackageNotFoundError:  # run from a folder, without installing
+    __version__ = "0"

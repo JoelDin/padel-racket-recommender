@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "padel-recommender"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Interactive terminal app that recommends the best padel rackets for your game and compares prices across Spanish shops."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -28,6 +28,10 @@ dev = [
 
 [project.scripts]
 padel-recommender = "padel_recommender.cli:main"
+
+[tool.hatch.version]
+source = "code"
+path = "version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/padel_recommender"]
